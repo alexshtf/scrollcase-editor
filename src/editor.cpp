@@ -42,6 +42,12 @@ void Editor::resized(int width) {
     }
 }
 static void manuscript_view_class_init(ManuscriptViewClass *cls) {
+    GTK_WIDGET_CLASS(cls)->css_changed = +[](GtkWidget *widget, GtkCssStyleChange *change) {
+        GTK_WIDGET_CLASS(manuscript_view_parent_class)->css_changed(widget, change);
+        auto e = reinterpret_cast<ManuscriptView *>(widget)->editor;
+        if (e)
+            e->sync_theme();
+    };
     GTK_WIDGET_CLASS(cls)->size_allocate = manuscript_allocate;
     GTK_TEXT_VIEW_CLASS(cls)->snapshot_layer = manuscript_layer;
 }
@@ -114,35 +120,20 @@ Editor::Editor() {
                              }),
                              this);
     gtk_text_buffer_set_enable_undo(history, true);
-    GdkRGBA fg{};
-    gtk_widget_get_color(view, &fg);
-    gboolean prefer_dark = false;
-    g_object_get(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", &prefer_dark, nullptr);
-    dark = prefer_dark || (fg.red > .7 && fg.green > .7 && fg.blue > .7);
-    auto scheme = gtk_source_style_scheme_manager_get_scheme(gtk_source_style_scheme_manager_get_default(),
-                                                             dark ? "Adwaita-dark" : "Adwaita");
-    gtk_source_buffer_set_style_scheme(buffer, scheme);
-    gtk_source_buffer_set_style_scheme(GTK_SOURCE_BUFFER(history), scheme);
     auto b = GTK_TEXT_BUFFER(buffer);
-    auto bg = dark ? "#303337" : "#f2f3f4";
-    auto muted = dark ? "#acb1b8" : "#686c73";
     gtk_text_buffer_create_tag(b, "strong", "weight", PANGO_WEIGHT_BOLD, nullptr);
     gtk_text_buffer_create_tag(b, "em", "style", PANGO_STYLE_ITALIC, nullptr);
     gtk_text_buffer_create_tag(b, "footnote", "rise", 5 * PANGO_SCALE, "scale", .8, nullptr);
     gtk_text_buffer_create_tag(b, "strike", "strikethrough", true, nullptr);
-    gtk_text_buffer_create_tag(b, "link", "foreground", dark ? "#98bdf3" : "#386ca0", "underline",
-                               PANGO_UNDERLINE_SINGLE, nullptr);
-    gtk_text_buffer_create_tag(b, "syntax", "foreground", muted, nullptr);
-    gtk_text_buffer_create_tag(b, "quote", "foreground", muted, "indent", 14, nullptr);
-    gtk_text_buffer_create_tag(b, "inline-code", "family", "monospace", "background", bg, "scale", .94,
-                               nullptr);
+    gtk_text_buffer_create_tag(b, "link", "underline", PANGO_UNDERLINE_SINGLE, nullptr);
+    gtk_text_buffer_create_tag(b, "syntax", nullptr);
+    gtk_text_buffer_create_tag(b, "quote", "indent", 14, nullptr);
+    gtk_text_buffer_create_tag(b, "inline-code", "family", "monospace", "scale", .94, nullptr);
     for (auto id : {"code-block", "front"})
         gtk_text_buffer_create_tag(b, id, "family", "monospace", "scale", .86, "indent", 10,
                                    "pixels-above-lines", 4, nullptr);
-    gtk_text_buffer_create_tag(b, "inline-formula-source", "family", "monospace", "background", bg, "scale",
-                               .94, nullptr);
-    gtk_text_buffer_create_tag(b, "formula-source", "family", "monospace", "paragraph-background", bg,
-                               "scale", .88, nullptr);
+    gtk_text_buffer_create_tag(b, "inline-formula-source", "family", "monospace", "scale", .94, nullptr);
+    gtk_text_buffer_create_tag(b, "formula-source", "family", "monospace", "scale", .88, nullptr);
     double scales[] = {1.95, 1.58, 1.32, 1.16, 1.08, 1.};
     for (int i = 0; i < 6; ++i)
         gtk_text_buffer_create_tag(b, ("h" + std::to_string(i + 1)).c_str(), "scale", scales[i], "weight",
@@ -276,7 +267,36 @@ Editor::Editor() {
     gtk_style_context_add_provider_for_display(gtk_widget_get_display(view), GTK_STYLE_PROVIDER(zoom_css),
                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
     set_fonts(prose_family, code_family);
+    sync_theme();
     queue(true);
+}
+void Editor::sync_theme() {
+    if (!named("formula-source"))
+        return;
+    GdkRGBA fg{};
+    gtk_widget_get_color(view, &fg);
+    gboolean prefer_dark = false;
+    g_object_get(gtk_widget_get_settings(view), "gtk-application-prefer-dark-theme", &prefer_dark, nullptr);
+    bool next = prefer_dark || (fg.red > .7 && fg.green > .7 && fg.blue > .7);
+    if (theme_initialized && next == dark)
+        return;
+    theme_initialized = true;
+    dark = next;
+    auto scheme = gtk_source_style_scheme_manager_get_scheme(gtk_source_style_scheme_manager_get_default(),
+                                                             dark ? "Adwaita-dark" : "Adwaita");
+    gtk_source_buffer_set_style_scheme(buffer, scheme);
+    gtk_source_buffer_set_style_scheme(GTK_SOURCE_BUFFER(history), scheme);
+    auto bg = dark ? "#303337" : "#f2f3f4";
+    auto muted = dark ? "#acb1b8" : "#686c73";
+    g_object_set(named("link"), "foreground", dark ? "#98bdf3" : "#386ca0", nullptr);
+    for (auto id : {"syntax", "quote"})
+        g_object_set(named(id), "foreground", muted, nullptr);
+    for (auto id : {"inline-code", "inline-formula-source"})
+        g_object_set(named(id), "background", bg, nullptr);
+    g_object_set(named("formula-source"), "paragraph-background", bg, nullptr);
+    tokens.clear();
+    force = true;
+    queue(false);
 }
 static std::string css_family(const std::string &family) {
     std::string quoted = "\"";
@@ -716,7 +736,7 @@ void Editor::refresh() {
         std::string key = std::to_string(int(o.kind)) + "/" + std::to_string(render_width) + "/" +
                           std::to_string(zoom) + "/" + prose_family + " " +
                           contents.substr(o.range.a, o.range.b - o.range.a);
-        key += "/" + std::to_string(monitor_scale);
+        key += (dark ? "/dark/" : "/light/") + std::to_string(monitor_scale);
         if (o.kind == Kind::Picture)
             key += "/" + folder + "/" + workspace;
         if (editing && !below) {
@@ -1267,7 +1287,8 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(
+        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))

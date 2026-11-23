@@ -548,6 +548,15 @@ int main(int argc, char **argv) {
     gtk_widget_set_visible(side, true);
     allocate_split();
     assert(gtk_widget_get_width(editor.view) == narrow && gtk_widget_get_width(win) == window_width);
+    auto settings = gtk_widget_get_settings(editor.view);
+    gboolean previous_dark;
+    g_object_get(settings, "gtk-application-prefer-dark-theme", &previous_dark, nullptr);
+    g_object_set(settings, "gtk-application-prefer-dark-theme", true, nullptr);
+    render_frames(120);
+    auto scheme = gtk_source_buffer_get_style_scheme(editor.source_buffer());
+    assert(std::string(gtk_source_style_scheme_get_id(scheme)) == "Adwaita-dark");
+    g_object_set(settings, "gtk-application-prefer-dark-theme", previous_dark, nullptr);
+    render_frames(120);
     editor.set_fonts("DejaVu Serif", "Liberation Mono");
     render_frames(60);
     auto font_at = [](GtkWidget *widget) {

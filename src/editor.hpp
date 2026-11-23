@@ -50,6 +50,7 @@ class Editor {
     void undo(bool redo);
     void draw_rules(GtkSnapshot *);
     void resized(int);
+    void sync_theme();
     bool enter();
     void change_language();
 
@@ -93,7 +94,7 @@ class Editor {
     int active_code = -1, last_width = -1;
     std::vector<int> active_signature;
     guint pending = 0;
-    bool changed = true, refreshing = false, force = true, dark = false;
+    bool changed = true, refreshing = false, force = true, dark = false, theme_initialized = false;
     GtkTextIter iter(int byte) const;
     int byte(GtkTextIter at) const;
     GtkTextTag *named(const std::string &name) const;
