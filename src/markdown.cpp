@@ -161,7 +161,11 @@ struct Reader {
             }
         } else if (t == CMARK_NODE_ITEM || name == "tasklist") {
             int i = r.a;
-            if (i < r.b && (s[i] == '-' || s[i] == '*' || s[i] == '+')) {
+            if (i < r.b && s[i] >= '0' && s[i] <= '9' && name == "tasklist") {
+                auto mark = s.find('[', i);
+                if (mark != s.npos && mark + 2 < size_t(end(l)) && s[mark + 2] == ']')
+                    object({int(mark), int(mark + 3)}, Kind::Task, s.substr(mark + 1, 1));
+            } else if (i < r.b && (s[i] == '-' || s[i] == '*' || s[i] == '+')) {
                 int j = i + 1;
                 while (j < end(l) && s[j] == ' ')
                     ++j;
