@@ -871,7 +871,8 @@ class Window {
     }
     void update() {
         std::string title = path.empty() ? "Untitled" : path.filename().string();
-        if (dirty())
+        auto text = editor.text();
+        if (gtk_text_buffer_get_modified(GTK_TEXT_BUFFER(editor.source_buffer())) && text != saved)
             title += " •";
         gtk_label_set_text(GTK_LABEL(heading), title.c_str());
         std::string location = path.empty() ? std::string() : path.parent_path().filename().string();
@@ -883,7 +884,6 @@ class Window {
         gtk_label_set_text(GTK_LABEL(subtitle), location.c_str());
         gtk_widget_set_visible(subtitle, !location.empty());
         gtk_window_set_title(window, (title + " — Folio").c_str());
-        auto text = editor.text();
         int words = 0;
         bool space = true;
         for (auto p = text.c_str(); *p; p = g_utf8_next_char(p)) {
