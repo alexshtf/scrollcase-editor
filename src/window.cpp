@@ -456,6 +456,7 @@ class Window {
             root = absolute;
             expanded.clear();
             tree();
+            update();
             return;
         }
         if (absolute == path)
