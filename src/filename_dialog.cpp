@@ -22,10 +22,12 @@ bool markdown_file(const fs::path &p) {
     std::transform(ext.begin(), ext.end(), ext.begin(), g_ascii_tolower);
     return ext == ".md" || ext == ".markdown" || ext == ".mdown" || ext == ".mkd" || ext == ".txt";
 }
-void prompt_new_filename(GtkWindow *parent, const fs::path &dir,
-                         std::function<void(const fs::path &)> chosen) {
+void prompt_filename(GtkWindow *parent, const fs::path &dir, const fs::path &original,
+                     std::function<void(const fs::path &)> chosen, std::function<void()> dismissed) {
     auto prompt = GTK_WINDOW(gtk_window_new());
-    gtk_window_set_title(prompt, "New File");
+    bool rename = !original.empty();
+    auto initial = rename ? original.filename() : fs::path("Untitled.md");
+    gtk_window_set_title(prompt, rename ? "Rename File" : "New File");
     gtk_window_set_transient_for(prompt, parent);
     gtk_window_set_destroy_with_parent(prompt, true);
     gtk_window_set_modal(prompt, true);
@@ -34,10 +36,10 @@ void prompt_new_filename(GtkWindow *parent, const fs::path &dir,
     gtk_header_bar_set_show_title_buttons(bar, false);
     gtk_window_set_titlebar(prompt, GTK_WIDGET(bar));
     auto cancel = gtk_button_new_with_label("Cancel");
-    auto create = gtk_button_new_with_label("Create");
-    gtk_widget_add_css_class(create, "suggested-action");
+    auto submit = gtk_button_new_with_label(rename ? "Rename" : "Create");
+    gtk_widget_add_css_class(submit, "suggested-action");
     gtk_header_bar_pack_start(bar, cancel);
-    gtk_header_bar_pack_end(bar, create);
+    gtk_header_bar_pack_end(bar, submit);
     auto box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_add_css_class(box, "filename-form");
     gtk_window_set_child(prompt, box);
@@ -49,7 +51,7 @@ void prompt_new_filename(GtkWindow *parent, const fs::path &dir,
     gtk_box_append(GTK_BOX(box), location);
     auto entry = gtk_entry_new();
     gtk_accessible_update_property(GTK_ACCESSIBLE(entry), GTK_ACCESSIBLE_PROPERTY_LABEL, "File name", -1);
-    gtk_editable_set_text(GTK_EDITABLE(entry), "Untitled.md");
+    gtk_editable_set_text(GTK_EDITABLE(entry), initial.c_str());
     gtk_entry_set_activates_default(GTK_ENTRY(entry), true);
     gtk_box_append(GTK_BOX(box), entry);
     auto message = gtk_label_new(nullptr);
@@ -59,7 +61,7 @@ void prompt_new_filename(GtkWindow *parent, const fs::path &dir,
     gtk_box_append(GTK_BOX(box), message);
     on_signal(entry, "changed", [message] { gtk_widget_set_visible(message, false); });
     on_signal(cancel, "clicked", [prompt] { gtk_window_destroy(prompt); });
-    on_signal(create, "clicked", [prompt, entry, message, dir, chosen = std::move(chosen)] {
+    on_signal(submit, "clicked", [prompt, entry, message, dir, original, chosen = std::move(chosen)] {
         fs::path name(gtk_editable_get_text(GTK_EDITABLE(entry)));
         auto invalid = [&](const char *why) {
             gtk_label_set_text(GTK_LABEL(message), why);
@@ -70,10 +72,14 @@ void prompt_new_filename(GtkWindow *parent, const fs::path &dir,
             name.native().find_first_not_of(" \t") == std::string::npos)
             return invalid("Enter a visible file name in this folder.");
         if (!name.has_extension())
-            name += ".md";
+            name += original.empty() ? fs::path(".md") : original.extension();
         if (!markdown_file(name))
             return invalid("Use .md, .markdown, .mdown, .mkd, or .txt.");
         auto target = dir / name;
+        if (target == original) {
+            gtk_window_destroy(prompt);
+            return;
+        }
         if (g_file_test(target.c_str(), G_FILE_TEST_EXISTS) ||
             g_file_test(target.c_str(), G_FILE_TEST_IS_SYMLINK))
             return invalid("A file or folder with that name already exists.");
@@ -86,8 +92,10 @@ void prompt_new_filename(GtkWindow *parent, const fs::path &dir,
         gtk_shortcut_new(gtk_keyval_trigger_new(GDK_KEY_Escape, GdkModifierType(0)),
                          gtk_named_action_new("window.close")));
     gtk_widget_add_controller(GTK_WIDGET(prompt), esc);
-    gtk_window_set_default_widget(prompt, create);
+    if (dismissed)
+        on_signal(GTK_WIDGET(prompt), "unmap", std::move(dismissed));
+    gtk_window_set_default_widget(prompt, submit);
     gtk_window_set_focus(prompt, entry);
     gtk_window_present(prompt);
-    gtk_editable_select_region(GTK_EDITABLE(entry), 0, 8);
+    gtk_editable_select_region(GTK_EDITABLE(entry), 0, g_utf8_strlen(initial.stem().c_str(), -1));
 }

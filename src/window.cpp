@@ -7,6 +7,8 @@
 #include "fonts.hpp"
 #include <glib/gstdio.h>
 #include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -149,7 +151,7 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_box_append(GTK_BOX(file_panel), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
         gtk_box_append(GTK_BOX(file_panel), add);
         auto file_actions = g_simple_action_group_new();
-        for (auto name : {"new", "trash"}) {
+        for (auto name : {"new", "rename", "trash"}) {
             auto action = g_simple_action_new(name, G_VARIANT_TYPE_BYTESTRING);
             g_signal_connect(action, "activate",
                              G_CALLBACK(+[](GSimpleAction *action, GVariant *arg, gpointer p) {
@@ -157,6 +159,8 @@ class Window : public std::enable_shared_from_this<Window> {
                                  fs::path target(g_variant_get_bytestring(arg));
                                  if (g_str_equal(g_action_get_name(G_ACTION(action)), "new"))
                                      self->new_file(target);
+                                 else if (g_str_equal(g_action_get_name(G_ACTION(action)), "rename"))
+                                     self->rename_file(target);
                                  else
                                      self->confirm_removal(target);
                              }),
@@ -475,9 +479,38 @@ class Window : public std::enable_shared_from_this<Window> {
             choose(true, true);
             return;
         }
-        prompt_new_filename(window, dir, [this](const fs::path &target) {
-            guard([this, target] { create_file(target); });
-        });
+        prompt_filename(window, dir, {},
+                        [this](const fs::path &target) { guard([this, target] { create_file(target); }); });
+    }
+    void rename_file(const fs::path &original) {
+        auto dismissed = [owner = weak_from_this(), document = path,
+                          restore = editor.remember_selection()] {
+            if (auto w = owner.lock(); w && w->path == document && restore)
+                restore();
+        };
+        prompt_filename(
+            window, original.parent_path(), original,
+            [this, original](const fs::path &dest) {
+                std::error_code ec;
+                auto type = fs::symlink_status(original, ec).type();
+                if (ec || (type != fs::file_type::regular && type != fs::file_type::symlink)) {
+                    tree();
+                    error(ec ? ec.message() : "This item is no longer a file.");
+                    return;
+                }
+                // The target may be created by another process while the dialog is open.
+                if (renameat2(AT_FDCWD, original.c_str(), AT_FDCWD, dest.c_str(), RENAME_NOREPLACE) != 0) {
+                    auto message = std::error_code(errno, std::generic_category()).message();
+                    tree();
+                    error("Could not rename “" + original.filename().string() + "”. " + message);
+                    return;
+                }
+                if (path == original)
+                    path = dest;
+                tree();
+                update();
+            },
+            std::move(dismissed));
     }
     void create_file(const fs::path &target) {
         auto file = g_file_new_for_path(target.c_str());
@@ -748,16 +781,18 @@ class Window : public std::enable_shared_from_this<Window> {
                     g_object_unref(entry);
                 };
                 add("New File Here…", "files.new", item.file ? item.target.parent_path() : item.target);
-                if (item.file)
+                if (item.file) {
+                    add("Rename…", "files.rename", item.target);
                     add("Move to Trash…", "files.trash", item.target);
+                }
                 gtk_menu_button_set_menu_model(button, G_MENU_MODEL(model));
                 g_object_unref(model);
             },
             new Item{target, file}, +[](gpointer p) { delete static_cast<Item *>(p); });
         return GTK_WIDGET(menu);
     }
-    void row(GtkWidget *list, const std::string &title, const char *symbol, int depth, bool selected,
-             Callback fn, GtkWidget *menu = nullptr) {
+    GtkWidget *row(GtkWidget *list, const std::string &title, const char *symbol, int depth, bool selected,
+                   Callback fn, GtkWidget *menu = nullptr) {
         auto button = gtk_button_new();
         gtk_widget_add_css_class(button, "flat");
         gtk_widget_add_css_class(button, "file-row");
@@ -834,6 +869,7 @@ class Window : public std::enable_shared_from_this<Window> {
                 nullptr, nullptr);
         }
         on_signal(button, "clicked", std::move(fn));
+        return button;
     }
     void branch(const fs::path &dir, int depth) {
         std::error_code ec;
@@ -852,7 +888,7 @@ class Window : public std::enable_shared_from_this<Window> {
         std::sort(entries.begin(), entries.end());
         for (auto &[file, p] : entries) {
             bool show = expanded.count(p);
-            row(
+            auto button = row(
                 files, p.filename().string(),
                 file   ? "text-x-generic-symbolic"
                 : show ? "folder-open-symbolic"
@@ -868,7 +904,15 @@ class Window : public std::enable_shared_from_this<Window> {
                     }
                 },
                 file_menu(p, file));
-            if (!file && show)
+            if (file) {
+                auto keys = gtk_shortcut_controller_new();
+                gtk_shortcut_controller_add_shortcut(
+                    GTK_SHORTCUT_CONTROLLER(keys),
+                    gtk_shortcut_new_with_arguments(gtk_keyval_trigger_new(GDK_KEY_F2, GdkModifierType(0)),
+                                                    gtk_named_action_new("files.rename"), "^ay",
+                                                    p.c_str()));
+                gtk_widget_add_controller(gtk_widget_get_parent(button), keys);
+            } else if (show)
                 branch(p, depth + 1);
         }
     }

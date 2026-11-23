@@ -14,10 +14,11 @@ Open a file containing `café $x^2$`. Write mode can replace the equation on scr
 | `src/markdown.hpp`, `src/markdown.cpp` | `parse_markdown` converts a UTF-8 string to a `Document`. Its ranges describe formatting, syntax to conceal, links, headings, code and renderable objects. It can run without a GTK display. |
 | `src/visual.hpp`, `src/visual.cpp` | `paint_object` typesets TeX with MicroTeX, draws tables and markers with Cairo/Pango, and decodes local images into GDK textures. `Visual` carries logical size, the drawable and any baseline depth or table row heights. |
 | `src/file_format.*` | Translates disk bytes to normalized editor text and back while retaining the file convention. |
+| `src/local_link.*` | Decodes local link paths and fragments and maps heading anchors to byte offsets. |
 | `src/filename_dialog.*` | Folder-scoped name entry and filename validation. The window performs the requested disk operation after the dialog accepts the name. |
 | `src/fonts.*` | Reads and writes font preferences under the user's configuration directory and applies them through the editor. |
 | `Makefile`, `patches/`, `data/` | Fetch and build pinned MicroTeX, apply the local layout patch to a build copy, install runtime fonts and the desktop entry. Change the patch for engine fixes. Generated sources live under `build/`. |
-| `tests/editor.cpp` | Parser checks and native GTK editing, layout and rendering regressions. |
+| `tests/editor.cpp`, `tests/files.cpp` | Parser, encoding and GTK editing regressions, plus filesystem integration checks through live GTK window actions. |
 
 ## From a keystroke to a preview
 
@@ -35,9 +36,9 @@ Ranges used to slice text are half open. `Range::contains` includes the end for 
 
 ## Disk and workspace operations
 
-Opening a file goes through `Window::open`, the unsaved-change `guard`, then `load_document`. GIO supplies the contents and their entity tag (ETag). `set_document` records the UTF-8 BOM and CRLF convention, normalizes the text, and loads both buffers. `save_to` restores the file convention, passes the loaded revision to GIO when replacing the same path, and changes the saved state only after a successful write. A revision conflict leaves the current edits available.
+Opening a file goes through `Window::open`, the unsaved-change `guard`, then `load_document`. GIO supplies the contents and their entity tag (ETag). `set_document` uses `FileFormat` to record the UTF-8 BOM and original line endings, normalizes the text, and loads both buffers. `save_to` restores the file convention, passes the loaded revision to GIO when replacing the same path, and changes the saved state only after a successful write. A revision conflict leaves the current edits available.
 
-The workspace root controls the Files tree and site-relative image lookup. The document's parent folder resolves ordinary relative images and local links. `branch` enumerates expanded directories. `file_menu` binds commands to the clicked path, which can differ from the open document. File creation uses an exclusive create. Removal offers Trash and handles unsaved edits before clearing the active document. A new filesystem action belongs with these window operations. Preserve the editor buffers and undo history for an operation that only changes a document's name.
+The workspace root controls the Files tree and site-relative image lookup. The document's parent folder resolves ordinary relative images and local links. `branch` enumerates expanded directories. `file_menu` binds commands to the clicked path, which can differ from the open document. File creation uses an exclusive create. `rename_file` accepts a sibling name and uses Linux `renameat2` with `RENAME_NOREPLACE` so an intervening file creation cannot overwrite another file. It updates the active path only after success. Removal offers Trash and handles unsaved edits before clearing the active document. A new filesystem action belongs with these window operations. Preserve the editor buffers and undo history for an operation that only changes a document's name.
 
 ## Choosing a change and checking it
 

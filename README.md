@@ -33,7 +33,8 @@ The first build fetches a pinned revision of MicroTeX. The build keeps its math 
 | Click a table cell | Edit that cell directly. Enter returns to the document. Source mode exposes the full pipe table. |
 | Click a task checkbox | Toggle its Markdown marker. |
 | Click **New File…** in Files | Create and open a document in the workspace. A name without an extension gets `.md`. |
-| Right-click a file or folder, or open its **⋮** menu | Choose **New File Here…** to create a document in that folder or beside that file. Choose **Move to Trash…** on a file to remove it. |
+| Right-click a file or folder, or open its **⋮** menu | Choose **New File Here…** to create a document in that folder or beside that file. Choose **Rename…** to edit the filename or **Move to Trash…** to remove the file. |
+| Press **F2** on a focused file row | Rename the file in its folder. The stem is selected. Enter a new stem to keep the extension, or enter the full filename to change it. |
 | Select a heading in Outline | Jump to that section. |
 
 The menu includes formatting commands, find, and file operations. **Ctrl+/** toggles source mode, **F9** toggles the sidebar, **Ctrl+O** opens a file, **Ctrl+Shift+O** opens a folder, and **Ctrl+S** saves. **Ctrl+Z** and **Ctrl+Shift+Z** undo and redo. **Ctrl++** (or **Ctrl+=**) and **Ctrl+-** zoom the editor in and out. **Ctrl+0** restores 100%. The same controls are available in the status bar.
@@ -42,10 +43,10 @@ Choose **Fonts…** in the main menu to set the writing font and the monospace f
 
 Folio parses CommonMark and GitHub Flavored Markdown with cmark-gfm, including tables, task lists, strikethrough and autolinks. It additionally recognizes YAML front matter, footnotes and math. Local image previews support relative paths and literal Jekyll asset paths using `absolute_url` or `relative_url`. Raw HTML, other template expressions and remote images remain editable as source. MicroTeX supports math notation and environments, including aligned equations, matrices and fractions. Formulas it cannot typeset stay visible as LaTeX.
 
-Files are saved as UTF-8 Markdown. The editor recognizes a UTF-8 byte-order mark and CRLF files. It prompts before discarding unsaved edits and checks the loaded file revision when replacing it on disk.
+Files are saved as UTF-8 Markdown. The editor preserves a UTF-8 byte-order mark and handles LF, CRLF, CR, and mixed line endings. It prompts before discarding unsaved edits and checks the loaded file revision when replacing it on disk.
 
 ## Checks
 
-`make check` runs parser regression tests. With a graphical session available, `make check-ui` also exercises editing across Unicode text and rendered objects, source-mode switches, undo and redo, language selection, and block completion.
+`make check` runs parser regression tests. With a graphical session available, `make check-ui` also exercises editing across Unicode text and rendered objects, source-mode switches, undo and redo, language selection, block completion, and Files panel renaming with unsaved or externally modified documents.
 
 For the code layout, editing pipeline and file-handling invariants, see [the architecture guide](docs/architecture.md).

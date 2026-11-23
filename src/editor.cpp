@@ -535,6 +535,24 @@ void Editor::toggle() {
     auto adjustment = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(target));
     gtk_adjustment_set_value(adjustment, line_y + gtk_text_view_get_top_margin(target) + within_line);
 }
+std::function<void()> Editor::remember_selection() {
+    auto b = active_buffer();
+    if (!gtk_text_buffer_get_has_selection(b))
+        return {};
+    if (changed)
+        refresh();
+    GtkTextIter insert, bound;
+    gtk_text_buffer_get_iter_at_mark(b, &insert, gtk_text_buffer_get_insert(b));
+    gtk_text_buffer_get_iter_at_mark(b, &bound, gtk_text_buffer_get_selection_bound(b));
+    // A filename entry can take the primary selection and fold a Write preview.
+    // Source byte positions survive those changes to the projected buffer.
+    return [this, caret = byte(insert), anchor = byte(bound)] {
+        if (changed)
+            refresh();
+        auto a = iter(caret), b = iter(anchor);
+        gtk_text_buffer_select_range(active_buffer(), &a, &b);
+    };
+}
 void Editor::jump(int pos) {
     if (changed)
         refresh();

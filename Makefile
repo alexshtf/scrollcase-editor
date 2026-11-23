@@ -38,9 +38,13 @@ check: all
 	$(MAKE) build/editor-check
 	./build/editor-check
 check-ui: check
+	$(MAKE) build/files-check
 	./build/editor-check --gtk
-build/editor-check: tests/editor.cpp $(filter-out build/main.o,$(APP_OBJ)) $(MATH_OBJ) Makefile
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -UNDEBUG $(LDFLAGS) $(filter-out Makefile,$^) $(LIBS) -o $@
+	./build/files-check
+build/editor-check: tests/editor.cpp
+build/files-check: tests/files.cpp
+build/editor-check build/files-check: $(filter-out build/main.o,$(APP_OBJ)) $(MATH_OBJ) Makefile
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -UNDEBUG $(LDFLAGS) $(filter %.cpp,$^) $(filter %.o,$^) $(LIBS) -o $@
 
 PREFIX ?= $(HOME)/.local
 .PHONY: install

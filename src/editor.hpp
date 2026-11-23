@@ -44,6 +44,7 @@ class Editor {
         return code_family;
     }
     void jump(int byte);
+    std::function<void()> remember_selection();
     void format(const std::string &before, const std::string &after, bool prefix = false);
     void queue(bool changed);
     void refresh();
