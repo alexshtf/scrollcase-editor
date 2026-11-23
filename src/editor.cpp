@@ -1155,12 +1155,29 @@ void Editor::format(const std::string &before, const std::string &after, bool pr
         gtk_text_buffer_get_iter_at_mark(tb, &a, gtk_text_buffer_get_insert(tb));
         z = a;
     }
-    if (prefix)
+    if (prefix) {
+        const int start = byte(a), end = byte(z);
         gtk_text_iter_set_line_offset(&a, 0);
+        int first = byte(a);
+        auto block = contents.substr(first, end - first);
+        std::string formatted = before;
+        for (size_t i = 0; i < block.size(); ++i) {
+            formatted += block[i];
+            if (block[i] == '\n' && i + 1 < block.size())
+                formatted += before;
+        }
+        replace({first, end}, formatted);
+        refresh();
+        a = iter(start + before.size());
+        z = iter(first + formatted.size());
+        gtk_text_buffer_select_range(tb, &z, &a);
+        gtk_widget_grab_focus(active_view());
+        return;
+    }
     Range range{byte(a), byte(z)};
     auto content = contents.substr(range.a, range.b - range.a);
     std::string opening = before, closing = after;
-    if (!prefix && !content.empty() && !after.empty() && range.a >= int(before.size()) &&
+    if (!content.empty() && !after.empty() && range.a >= int(before.size()) &&
         contents.compare(range.a - before.size(), before.size(), before) == 0 &&
         contents.compare(range.b, after.size(), after) == 0) {
         range.a -= before.size();
@@ -1214,8 +1231,7 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(
-        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))

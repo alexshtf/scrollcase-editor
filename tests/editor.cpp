@@ -397,6 +397,10 @@ int main(int argc, char **argv) {
     editor.refresh();
     assert(std::string(gtk_string_object_get_string(GTK_STRING_OBJECT(
                gtk_drop_down_get_selected_item(GTK_DROP_DOWN(editor.languages))))) == "Python");
+    editor.load("café here", ".");
+    editor.jump(5);
+    editor.format("# ", "", true);
+    assert(editor.text() == "# café here" && !gtk_text_buffer_get_has_selection(b));
     editor.load("- [x] one", ".");
     editor.refresh();
     editor.jump(9);
