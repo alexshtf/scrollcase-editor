@@ -748,7 +748,8 @@ void Editor::refresh() {
                 apply(named("conceal"), o.range);
             }
         }
-        previews.push_back({o.range, o.kind, below ? o.range.b : o.preview_offset, available, vis, key});
+        previews.push_back(
+            {o.range, o.kind, below ? o.range.b : o.preview_offset, available, vis, key, o.description});
     }
     reconcile(previews);
     // Give both forms of a fence the same paragraph margins. The closing
@@ -965,7 +966,10 @@ void Editor::mount(const Preview &preview) {
             new Drawing{preview.image, zoom / 100.}, +[](gpointer p) { delete static_cast<Drawing *>(p); });
     gtk_accessible_update_property(
         GTK_ACCESSIBLE(area), GTK_ACCESSIBLE_PROPERTY_LABEL,
-        contents.substr(preview.range.a, preview.range.b - preview.range.a).c_str(), -1);
+        preview.description.empty()
+            ? contents.substr(preview.range.a, preview.range.b - preview.range.a).c_str()
+            : preview.description.c_str(),
+        -1);
     if (preview.kind == Kind::Table) {
         auto rows = new std::vector<int>(preview.image.row_heights);
         for (auto &height : *rows)
@@ -1243,8 +1247,7 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(
-        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))

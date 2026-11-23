@@ -70,6 +70,7 @@ class Editor {
         int width;
         Visual image;
         std::string key;
+        std::string description{};
     };
     std::vector<GtkTextChildAnchor *> anchors;
     std::vector<int> anchor_bytes;

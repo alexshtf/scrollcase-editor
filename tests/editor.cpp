@@ -305,6 +305,8 @@ int main(int argc, char **argv) {
     auto headings = parse_markdown("# First $x$\n\n## Second $y$\n");
     assert(headings.headings.size() == 2 && headings.headings[1].title == "Second $y$");
     assert(parse_markdown(std::string(8192, '\\') + " $x$").objects.size() == 1);
+    assert(parse_markdown("![Learning **curve**](photo.png)").objects.at(0).description ==
+           "Learning curve");
     auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
     assert(unmatched.objects.empty() && unmatched.code.size() == 1);
     if (argc < 2 || std::string(argv[1]) != "--gtk") {

@@ -28,6 +28,7 @@ struct Object {
     int preview_offset = -1;
     int edit_offset = -1;
     Range display_lines{};
+    std::string description{};
 };
 struct CodeBlock {
     Range range, body, language;

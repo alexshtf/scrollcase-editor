@@ -191,6 +191,7 @@ struct Reader {
                 protect(r);
         } else if (t == CMARK_NODE_IMAGE) {
             object(r, Kind::Picture, cmark_node_get_url(n));
+            doc.objects.back().description = plain(n);
             protect(r);
             return;
         } else if (name == "table") {
