@@ -201,10 +201,15 @@ struct Reader {
             if (aligns)
                 obj.align.assign((const char *)aligns, cmark_gfm_extensions_get_table_columns(n));
             for (auto row = first; row; row = cmark_node_next(row)) {
+                obj.row_ends.push_back(range(row).b);
                 auto &cells = obj.cells.emplace_back();
                 auto &positions = obj.cell_ranges.emplace_back();
                 for (auto cell = cmark_node_first_child(row); cell; cell = cmark_node_next(cell)) {
                     cells.push_back(plain(cell));
+                    if (cmark_node_get_start_column(cell) == 0) {
+                        positions.push_back({-1, -1});
+                        continue;
+                    }
                     auto span = range(cell);
                     while (span.a < span.b && s[span.a] == ' ')
                         ++span.a;

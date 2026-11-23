@@ -1018,6 +1018,20 @@ void Editor::edit_cell(GtkWidget *area, Range range, double x, double y) {
         int col = std::clamp(int(x * cells.size() / std::max(1, gtk_widget_get_width(area))), 0,
                              int(cells.size()) - 1);
         auto cell = cells[col];
+        std::string lead, tail;
+        if (cell.a < 0) {
+            int end = o.row_ends.at(row);
+            while (end > range.a && (contents[end - 1] == ' ' || contents[end - 1] == '\t'))
+                --end;
+            unsigned slashes = 0;
+            for (int i = end - 2; i >= range.a && contents[i] == '\\'; --i)
+                ++slashes;
+            lead = end > range.a && contents[end - 1] == '|' && slashes % 2 == 0 ? " " : " | ";
+            for (int i = col - 1; i >= 0 && cells[i].a < 0; --i)
+                lead += " | ";
+            cell = {end, end};
+            tail = " |";
+        }
         if (cell.a < range.a || cell.b > range.b) {
             jump(range.a);
             return;
@@ -1046,6 +1060,7 @@ void Editor::edit_cell(GtkWidget *area, Range range, double x, double y) {
         struct Edit {
             Editor *editor;
             Range cell;
+            std::string lead, tail;
         };
         g_signal_connect_data(
             entry, "changed", G_CALLBACK(+[](GtkEditable *field, gpointer p) {
@@ -1066,14 +1081,15 @@ void Editor::edit_cell(GtkWidget *area, Range range, double x, double y) {
                 GtkTextIter cursor;
                 gtk_text_buffer_get_iter_at_mark(tb, &cursor, gtk_text_buffer_get_insert(tb));
                 auto mark = gtk_text_buffer_create_mark(tb, nullptr, &cursor, false);
-                e->replace(edit->cell, escaped);
-                edit->cell.b = edit->cell.a + escaped.size();
+                auto replacement = edit->lead + escaped + edit->tail;
+                e->replace(edit->cell, replacement);
+                edit->cell.b = edit->cell.a + replacement.size();
                 gtk_text_buffer_get_iter_at_mark(tb, &cursor, mark);
                 gtk_text_buffer_place_cursor(tb, &cursor);
                 gtk_text_buffer_delete_mark(tb, mark);
             }),
-            new Edit{this, cell}, +[](gpointer p, GClosure *) { delete static_cast<Edit *>(p); },
-            G_CONNECT_DEFAULT);
+            new Edit{this, cell, std::move(lead), std::move(tail)},
+            +[](gpointer p, GClosure *) { delete static_cast<Edit *>(p); }, G_CONNECT_DEFAULT);
         g_signal_connect_swapped(entry, "activate", G_CALLBACK(+[](Editor *e) {
                                      e->close_cell();
                                      gtk_widget_grab_focus(e->view);
@@ -1247,7 +1263,8 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(
+        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))

@@ -307,6 +307,9 @@ int main(int argc, char **argv) {
     assert(parse_markdown(std::string(8192, '\\') + " $x$").objects.size() == 1);
     assert(parse_markdown("![Learning **curve**](photo.png)").objects.at(0).description ==
            "Learning curve");
+    auto ragged = parse_markdown("| A | B |\n|---|---|\n| tea |\n");
+    auto &table = ragged.objects.at(0);
+    assert(table.cell_ranges.at(1).at(1).a < 0 && table.row_ends.at(1) == 27);
     auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
     assert(unmatched.objects.empty() && unmatched.code.size() == 1);
     if (argc < 2 || std::string(argv[1]) != "--gtk") {

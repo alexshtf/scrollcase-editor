@@ -29,6 +29,7 @@ struct Object {
     int edit_offset = -1;
     Range display_lines{};
     std::string description{};
+    std::vector<int> row_ends{};
 };
 struct CodeBlock {
     Range range, body, language;
