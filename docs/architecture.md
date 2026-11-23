@@ -8,7 +8,9 @@ Open a file containing `café $x^2$`. Write mode can replace the equation on scr
 | --- | --- |
 | `src/main.cpp` | GTK application startup, resources and theme CSS. |
 | `src/window.cpp` | The `Window` controller owns the editor, active path, saved text, disk revision, workspace tree, dialogs, search and window actions. |
-| `src/editor.hpp`, `src/editor.cpp` | Both editing views, shared undo, coordinate conversion, tag application, code highlighting, preview widgets and editing gestures. The `ManuscriptView` subclass paints continuous code panels and heading or quotation rules. |
+| `src/editor.hpp`, `src/editor.cpp` | Both editing views, signal wiring, coordinate conversion, source synchronization and mode switches. |
+| `src/editor_projection.cpp` | Text tags, code highlighting, preview caches, anchor reconciliation, table editing and custom drawing. |
+| `src/editor_commands.cpp` | Shared undo, clipboard, formatting, indentation and Enter behavior. |
 | `src/markdown.hpp`, `src/markdown.cpp` | `parse_markdown` converts a UTF-8 string to a `Document`. Its ranges describe formatting, syntax to conceal, links, headings, code and renderable objects. It can run without a GTK display. |
 | `src/visual.hpp`, `src/visual.cpp` | `paint_object` typesets TeX with MicroTeX, draws tables and markers with Cairo/Pango, and decodes local images into GDK textures. `Visual` carries logical size, the drawable and any baseline depth or table row heights. |
 | `src/file_format.*` | Translates disk bytes to normalized editor text and back while retaining the file convention. |

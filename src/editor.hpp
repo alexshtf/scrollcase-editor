@@ -104,6 +104,7 @@ class Editor {
         GtkTextTag *tag;
     };
     std::unordered_map<std::string, std::vector<Token>> tokens;
+    static GtkSourceLanguage *language(std::string id);
     void color_code(const CodeBlock &);
     void replace(Range, const std::string &);
 };

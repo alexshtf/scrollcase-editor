@@ -1,0 +1,226 @@
+#include "editor.hpp"
+#include <algorithm>
+#include <regex>
+
+void Editor::undo(bool redo) {
+    if (!(redo ? gtk_text_buffer_get_can_redo(history) : gtk_text_buffer_get_can_undo(history)))
+        return;
+    close_cell();
+    if (!source && changed)
+        refresh();
+    if (redo)
+        gtk_text_buffer_redo(history);
+    else
+        gtk_text_buffer_undo(history);
+    if (source)
+        return;
+    projection_stale = true;
+    changed = true;
+    refresh();
+    // Measure the restored caret in the folded layout. An on-screen undo
+    // leaves the viewport alone, including the line's position on screen.
+    auto tv = GTK_TEXT_VIEW(view);
+    auto tb = active_buffer();
+    GtkTextIter cursor;
+    gtk_text_buffer_get_iter_at_mark(tb, &cursor, gtk_text_buffer_get_insert(tb));
+    GdkRectangle caret, visible;
+    gtk_text_view_get_iter_location(tv, &cursor, &caret);
+    gtk_text_view_get_visible_rect(tv, &visible);
+    if (visible.height > 0 && (caret.y < visible.y || caret.y + caret.height > visible.y + visible.height))
+        gtk_text_view_scroll_to_mark(tv, gtk_text_buffer_get_insert(tb), .1, false, 0, 0);
+}
+void Editor::copy(bool cut) {
+    GtkTextIter a, b;
+    auto tb = GTK_TEXT_BUFFER(buffer);
+    if (!gtk_text_buffer_get_selection_bounds(tb, &a, &b))
+        return;
+    auto raw = gtk_text_buffer_get_text(tb, &a, &b, true);
+    gdk_clipboard_set_text(gtk_widget_get_clipboard(view), raw);
+    g_free(raw);
+    if (cut) {
+        gtk_text_buffer_begin_user_action(tb);
+        gtk_text_buffer_delete(tb, &a, &b);
+        gtk_text_buffer_end_user_action(tb);
+    }
+}
+void Editor::format(const std::string &before, const std::string &after, bool prefix) {
+    if (changed)
+        refresh();
+    auto tb = active_buffer();
+    GtkTextIter a, z;
+    if (!gtk_text_buffer_get_selection_bounds(tb, &a, &z)) {
+        gtk_text_buffer_get_iter_at_mark(tb, &a, gtk_text_buffer_get_insert(tb));
+        z = a;
+    }
+    if (prefix) {
+        const int start = byte(a), end = byte(z);
+        gtk_text_iter_set_line_offset(&a, 0);
+        int first = byte(a);
+        auto block = contents.substr(first, end - first);
+        std::string formatted = before;
+        for (size_t i = 0; i < block.size(); ++i) {
+            formatted += block[i];
+            if (block[i] == '\n' && i + 1 < block.size())
+                formatted += before;
+        }
+        replace({first, end}, formatted);
+        refresh();
+        a = iter(start + before.size());
+        z = iter(first + formatted.size());
+        gtk_text_buffer_select_range(tb, &z, &a);
+        gtk_widget_grab_focus(active_view());
+        return;
+    }
+    Range range{byte(a), byte(z)};
+    auto content = contents.substr(range.a, range.b - range.a);
+    std::string opening = before, closing = after;
+    if (!content.empty() && !after.empty() && range.a >= int(before.size()) &&
+        contents.compare(range.a - before.size(), before.size(), before) == 0 &&
+        contents.compare(range.b, after.size(), after) == 0) {
+        range.a -= before.size();
+        range.b += after.size();
+        opening.clear();
+        closing.clear();
+    }
+    replace(range, opening + content + closing);
+    refresh();
+    a = iter(range.a + opening.size());
+    z = iter(range.a + opening.size() + content.size());
+    gtk_text_buffer_select_range(tb, &z, &a);
+    gtk_widget_grab_focus(active_view());
+}
+bool Editor::indent_code() {
+    if (changed)
+        refresh();
+    auto tb = active_buffer();
+    if (gtk_text_buffer_get_has_selection(tb))
+        return false;
+    GtkTextIter at;
+    gtk_text_buffer_get_iter_at_mark(tb, &at, gtk_text_buffer_get_insert(tb));
+    int pos = byte(at);
+    for (const auto &code : doc.code) {
+        if (!code.body.contains(pos))
+            continue;
+        auto line = at;
+        gtk_text_iter_set_line_offset(&line, 0);
+        int column = 0;
+        while (gtk_text_iter_compare(&line, &at) < 0) {
+            column += gtk_text_iter_get_char(&line) == '\t' ? 4 - column % 4 : 1;
+            gtk_text_iter_forward_char(&line);
+        }
+        replace({pos, pos}, std::string(4 - column % 4, ' '));
+        return true;
+    }
+    return false;
+}
+bool Editor::enter() {
+    if (source)
+        return false;
+    if (changed)
+        refresh();
+    auto b = GTK_TEXT_BUFFER(buffer);
+    if (gtk_text_buffer_get_has_selection(b))
+        return false;
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_mark(b, &it, gtk_text_buffer_get_insert(b));
+    auto begin = it;
+    gtk_text_iter_set_line_offset(&begin, 0);
+    int p = byte(it), a = byte(begin);
+    std::string line = contents.substr(a, p - a);
+    static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
+    static const std::regex list(
+        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    std::smatch m;
+    for (const auto &code : doc.code) {
+        if (a <= code.range.a || !code.body.contains(p))
+            continue;
+        size_t start = 0;
+        for (unsigned depth = 0; depth < code.quote_depth; ++depth) {
+            auto marker = line.find_first_not_of(" \t", start);
+            if (marker == line.npos || line[marker] != '>')
+                break;
+            start = marker + 1;
+        }
+        auto indentation = line.substr(0, line.find_first_not_of(" \t", start));
+        if (indentation.empty())
+            return false;
+        replace({p, p}, "\n" + indentation);
+        return true;
+    }
+    bool yaml = a == 0 && line == "---";
+    if ((yaml || line == "$$" || std::regex_match(line, m, fence)) && gtk_text_iter_ends_line(&it)) {
+        // An already paired opener should accept a normal line break.
+        for (const auto &code : doc.code)
+            if (code.range.a >= a && code.range.a <= p && code.body.b < code.range.b && code.range.b > p)
+                return false;
+        for (const auto &o : doc.objects)
+            if (o.kind == Kind::DisplayMath && o.range.a == a && o.range.b > p)
+                return false;
+        bool opener =
+            yaml ||
+            (line == "$$"
+                 ? std::none_of(doc.objects.begin(), doc.objects.end(),
+                                [&](auto &o) { return o.kind == Kind::DisplayMath && o.range.b == p; })
+                 : std::any_of(doc.code.begin(), doc.code.end(), [&](auto &c) {
+                       return c.fenced && c.range.a >= a && c.range.a <= p && c.body.a >= p;
+                   }));
+        if (opener) {
+            auto close = yaml || line == "$$" ? line : m[1].str() + m[2].str();
+            if (contents.compare(p, close.size() + 1, "\n" + close) != 0) {
+                int off = gtk_text_iter_get_offset(&it);
+                replace({p, p}, "\n\n" + close);
+                gtk_text_buffer_get_iter_at_offset(b, &it, off + 1);
+                gtk_text_buffer_place_cursor(b, &it);
+                return true;
+            }
+        }
+    }
+    for (auto &c : doc.code)
+        if (c.range.contains(p))
+            return false;
+    for (auto &o : doc.objects) {
+        if (o.kind != Kind::DisplayMath || !o.range.contains(p))
+            continue;
+        if (o.quoted && p < o.range.b && o.display_lines.b > o.display_lines.a) {
+            auto prefix = contents.substr(o.display_lines.a, o.range.a - o.display_lines.a);
+            replace({p, p}, "\n" + prefix);
+            return true;
+        }
+        return false;
+    }
+    static const std::regex quote(R"(^((?:[ \t]*>[ \t]?)+))");
+    std::string prefix;
+    if (std::regex_search(line, m, quote)) {
+        prefix = m.str();
+        line.erase(0, prefix.size());
+        if (line.empty() && gtk_text_iter_ends_line(&it)) {
+            replace({a + int(prefix.rfind('>')), p}, "");
+            return true;
+        }
+    }
+    if (!std::regex_match(line, m, list)) {
+        if (!prefix.empty()) {
+            replace({p, p}, "\n" + prefix);
+            return true;
+        }
+        if (line.empty())
+            return false;
+        replace({p, p}, "\n\n");
+        return true;
+    }
+    if (m[5].str().empty() && gtk_text_iter_ends_line(&it)) {
+        replace({a + int(prefix.size()), p}, "");
+        return true;
+    }
+    auto marker = m[2].str();
+    if (g_ascii_isdigit(marker[0])) {
+        auto next = std::to_string(std::stol(marker) + 1);
+        if (next.size() <= 9) {
+            if (next.size() + 1 < marker.size())
+                next.insert(0, marker.size() - next.size() - 1, '0');
+            marker = next + marker.back();
+        }
+    }
+    replace({p, p}, "\n" + prefix + m[1].str() + marker + m[3].str() + (m[4].matched ? "[ ] " : ""));
+    return true;
+}
