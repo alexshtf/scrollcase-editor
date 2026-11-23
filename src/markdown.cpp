@@ -10,6 +10,9 @@
 
 namespace {
 std::string plain(cmark_node *n) {
+    auto type = cmark_node_get_type(n);
+    if (type == CMARK_NODE_SOFTBREAK || type == CMARK_NODE_LINEBREAK)
+        return " ";
     if (auto s = cmark_node_get_literal(n))
         return s;
     std::string result;

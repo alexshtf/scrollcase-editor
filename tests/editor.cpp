@@ -285,6 +285,8 @@ int main(int argc, char **argv) {
            destinations.links[1].style == "/$also_keep$");
     auto yaml = parse_markdown("--- \t\ntitle: $value$\n... \nbody\n");
     assert(yaml.code.size() == 1 && yaml.code.front().id == "yaml" && yaml.objects.empty());
+    auto multiline_title = parse_markdown("A long\nheading\n=======\n");
+    assert(multiline_title.headings.at(0).title == "A long heading");
     auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
     assert(unmatched.objects.empty() && unmatched.code.size() == 1);
     if (argc < 2 || std::string(argv[1]) != "--gtk") {
