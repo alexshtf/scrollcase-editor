@@ -188,9 +188,13 @@ class Window {
         search_context = gtk_source_search_context_new(editor.buffer, search_settings);
         source_search = gtk_source_search_context_new(editor.source_buffer(), search_settings);
         on_signal(searchentry, "search-changed", [this] {
+            gtk_widget_remove_css_class(searchentry, "error");
+            gtk_widget_set_tooltip_text(searchentry, nullptr);
             gtk_source_search_settings_set_search_text(search_settings,
                                                        gtk_editable_get_text(GTK_EDITABLE(searchentry)));
         });
+        on_signal(searchentry, "next-match", [this] { find(true); });
+        on_signal(searchentry, "previous-match", [this] { find(false); });
         on_signal(searchentry, "activate", [this] { find(true); });
         on_signal(prev, "clicked", [this] { find(false); });
         on_signal(next, "clicked", [this] { find(true); });
@@ -687,6 +691,15 @@ class Window {
         GtkTextIter start, end;
         bool found = forward ? gtk_source_search_context_forward(context, &b, &start, &end, nullptr)
                              : gtk_source_search_context_backward(context, &a, &start, &end, nullptr);
+        if (found || !*gtk_editable_get_text(GTK_EDITABLE(searchentry))) {
+            gtk_widget_remove_css_class(searchentry, "error");
+            gtk_widget_set_tooltip_text(searchentry, nullptr);
+        } else {
+            gtk_widget_add_css_class(searchentry, "error");
+            gtk_widget_set_tooltip_text(searchentry, "No matches");
+            gtk_accessible_announce(GTK_ACCESSIBLE(searchentry), "No matches",
+                                    GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
+        }
         if (found) {
             gtk_text_buffer_select_range(tb, &end, &start);
             gtk_text_view_scroll_to_iter(GTK_TEXT_VIEW(editor.active_view()), &start, .1, false, 0, 0);
