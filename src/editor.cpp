@@ -240,10 +240,12 @@ Editor::Editor() {
             GtkTextIter it;
             auto tv = GTK_TEXT_VIEW(e->view);
             gtk_text_view_window_to_buffer_coords(tv, GTK_TEXT_WINDOW_WIDGET, x, y, &xx, &yy);
-            gtk_text_view_get_iter_at_location(tv, &it, xx, yy);
+            int trailing = 0;
+            if (!gtk_text_view_get_iter_at_position(tv, &it, &trailing, xx, yy))
+                return;
             int at = e->byte(it);
             for (auto &l : e->doc.links)
-                if (l.range.contains(at)) {
+                if (l.range.a <= at && at < l.range.b) {
                     auto target = l.style;
                     gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
                     e->open_link(target);
@@ -1265,8 +1267,7 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(
-        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))
