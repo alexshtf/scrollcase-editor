@@ -47,3 +47,5 @@ Files are saved as UTF-8 Markdown. The editor recognizes a UTF-8 byte-order mark
 ## Checks
 
 `make check` runs parser regression tests. With a graphical session available, `make check-ui` also exercises editing across Unicode text and rendered objects, source-mode switches, undo and redo, language selection, and block completion.
+
+For the code layout, editing pipeline and file-handling invariants, see [the architecture guide](docs/architecture.md).
