@@ -797,8 +797,10 @@ class Window {
             auto p = it->path();
             if (p.filename().string().front() == '.')
                 continue;
-            bool directory = it->is_directory(ec) && !it->is_symlink(ec);
-            if (directory || markdown_file(p))
+            std::error_code entry_error;
+            auto type = it->symlink_status(entry_error).type();
+            bool directory = type == fs::file_type::directory;
+            if (directory || (markdown_file(p) && it->is_regular_file(entry_error)))
                 entries.emplace_back(!directory, p);
         }
         std::sort(entries.begin(), entries.end());
