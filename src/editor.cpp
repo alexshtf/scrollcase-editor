@@ -1215,6 +1215,9 @@ bool Editor::enter() {
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
     static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
+    for (const auto &code : doc.code)
+        if (a > code.range.a && code.body.contains(p))
+            return false;
     bool yaml = a == 0 && line == "---";
     if ((yaml || line == "$$" || std::regex_match(line, m, fence)) && gtk_text_iter_ends_line(&it)) {
         bool opener =

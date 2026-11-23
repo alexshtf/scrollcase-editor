@@ -363,6 +363,9 @@ int main(int argc, char **argv) {
     editor.jump(6);
     assert(editor.enter());
     assert(editor.text() == "```cpp\n\n```");
+    editor.load("~~~tex\n$$\n~~~", ".");
+    editor.jump(9);
+    assert(!editor.enter() && editor.text() == "~~~tex\n$$\n~~~");
     editor.load("- [x] one", ".");
     editor.refresh();
     editor.jump(9);
