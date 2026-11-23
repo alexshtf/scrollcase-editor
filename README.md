@@ -1,0 +1,49 @@
+# Folio
+
+Folio is a native GNOME Markdown editor written in C++17 with GTK 4 and GtkSourceView 5. Write in a single document, click an equation to edit its LaTeX, and move the caret back into the prose to typeset it. Source mode uses the same document and undo history.
+
+## Run
+
+From a built checkout, run `./build/folio`. A directory opens in the Files sidebar. Pass a second argument to open a document in that workspace.
+
+```sh
+./build/folio ~/git/alexshtf.github.io ~/git/alexshtf.github.io/_posts/2026-11-02-PartialMin.md
+```
+
+## Build on Ubuntu 26.04
+
+```sh
+sudo apt install build-essential git pkg-config libgtk-4-dev libgtksourceview-5-dev \
+    libcmark-gfm-dev libcmark-gfm-extensions-dev libpangomm-1.4-dev \
+    libcairomm-1.0-dev libtinyxml2-dev libfontconfig-dev
+make -j8
+```
+
+The first build fetches a pinned revision of MicroTeX. The build keeps its math fonts and resources beside the executable. For a GNOME application-menu entry, run `make install`. The default installation prefix is `~/.local`. The desktop launcher uses the `folio` executable on your PATH.
+
+## Editing
+
+| Interaction | Result |
+| --- | --- |
+| Move into emphasis, a heading or a link | Edit the Markdown delimiters in place. Hold Ctrl while clicking a link to follow it. |
+| Press Enter in prose | Start a paragraph. Inside a list or quotation, Enter continues the marker. Enter on an empty item exits it. |
+| Type three backticks and press Enter | Insert a matching fence. The language selector at the bottom of the editor sets the fence info string and highlighting. |
+| Type `$$` on its own line and press Enter | Start a display equation. Its preview updates beneath the LaTeX as you type. |
+| Click a rendered equation | Edit its source. Inline math accepts `$…$`, `\(…\)` and double-dollar math within prose. |
+| Click a table cell | Edit that cell directly. Enter returns to the document. Source mode exposes the full pipe table. |
+| Click a task checkbox | Toggle its Markdown marker. |
+| Click **New File…** in Files | Create and open a document in the workspace. A name without an extension gets `.md`. |
+| Right-click a file or folder, or open its **⋮** menu | Choose **New File Here…** to create a document in that folder or beside that file. Choose **Move to Trash…** on a file to remove it. |
+| Select a heading in Outline | Jump to that section. |
+
+The menu includes formatting commands, find, and file operations. **Ctrl+/** toggles source mode, **F9** toggles the sidebar, **Ctrl+O** opens a file, **Ctrl+Shift+O** opens a folder, and **Ctrl+S** saves. **Ctrl+Z** and **Ctrl+Shift+Z** undo and redo. **Ctrl++** (or **Ctrl+=**) and **Ctrl+-** zoom the editor in and out. **Ctrl+0** restores 100%. The same controls are available in the status bar.
+
+Choose **Fonts…** in the main menu to set the writing font and the monospace font for code and Source mode. Folio remembers both choices between sessions. Write mode folds one optional blank line on each side of a fenced code block or a standalone double-dollar equation, including inside block quotes. Blank lines within code keep their height. Source mode shows the original spacing and quote markers.
+
+Folio parses CommonMark and GitHub Flavored Markdown with cmark-gfm, including tables, task lists, strikethrough and autolinks. It additionally recognizes YAML front matter, footnotes and math. Local image previews support relative paths and literal Jekyll asset paths using `absolute_url` or `relative_url`. Raw HTML, other template expressions and remote images remain editable as source. MicroTeX supports math notation and environments, including aligned equations, matrices and fractions. Formulas it cannot typeset stay visible as LaTeX.
+
+Files are saved as UTF-8 Markdown. The editor recognizes a UTF-8 byte-order mark and CRLF files. It prompts before discarding unsaved edits and checks the loaded file revision when replacing it on disk.
+
+## Checks
+
+`make check` runs parser regression tests. With a graphical session available, `make check-ui` also exercises editing across Unicode text and rendered objects, source-mode switches, undo and redo, language selection, and block completion.

@@ -1,0 +1,50 @@
+#pragma once
+#include <string>
+#include <vector>
+
+// All offsets are UTF-8 bytes in the unchanged Markdown file.
+struct Range {
+    int a = 0, b = 0;
+    bool contains(int p) const {
+        return a <= p && p <= b;
+    }
+};
+struct Span {
+    Range range;
+    std::string style;
+};
+struct Syntax {
+    Range range, owner;
+};
+enum class Kind { InlineMath, DisplayMath, Picture, Table, Rule, Bullet, Task, Literal };
+struct Object {
+    Range range;
+    Kind kind;
+    std::string value;
+    std::vector<std::vector<std::string>> cells;
+    std::string align;
+    std::vector<std::vector<Range>> cell_ranges;
+    bool quoted = false;
+    int preview_offset = -1;
+    int edit_offset = -1;
+    Range display_lines{};
+};
+struct CodeBlock {
+    Range range, body, language;
+    std::string id;
+    bool fenced;
+};
+struct Heading {
+    int offset, level;
+    std::string title;
+};
+struct Document {
+    std::vector<Span> spans;
+    std::vector<Span> links;
+    std::vector<Syntax> syntax;
+    std::vector<Object> objects;
+    std::vector<CodeBlock> code;
+    std::vector<Range> block_spacing;
+    std::vector<Heading> headings;
+};
+Document parse_markdown(const std::string &source);

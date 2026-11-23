@@ -1,0 +1,60 @@
+--- a/src/core/macro_impl.h
++++ b/src/core/macro_impl.h
+@@ -423,7 +423,7 @@
+ 
+ inline macro(mathop) {
+   auto a = _math_type(tp, args, AtomType::bigOperator);
+-  a->_limitsType = LimitsType::noLimits;
++  a->_limitsType = LimitsType::normal;
+   return a;
+ }
+ 
+--- a/src/core/macro_def.cpp
++++ b/src/core/macro_def.cpp
+@@ -165,6 +165,7 @@
+     mac(0, macro_nolimits, "nolimits"),
+     mac(0, macro_limits, "limits"),
+     mac(0, macro_normal, "normal"),
++    mac(0, macro_normal, "displaylimits"),
+     mac(0, macro_leftparenthesis, "("),
+     mac(0, macro_leftbracket, "["),
+     mac(1, macro_left, "left"),
+--- a/src/box/box_single.h
++++ b/src/box/box_single.h
+@@ -70,6 +70,8 @@
+    * @param chr a Char-object containing the character's font information.
+    */
+   explicit CharBox(const Char& chr);
++
++  float italicCorrection() const { return _italic; }
+ 
+   void addItalicCorrectionToWidth();
+ 
+--- a/src/atom/atom_basic.cpp
++++ b/src/atom/atom_basic.cpp
+@@ -476,6 +476,7 @@
+   auto* acc = dynamic_cast<AccentedAtom*>(_base.get());
+   auto* sym = dynamic_cast<SymbolAtom*>(_base.get());
+   auto* cs = dynamic_cast<CharSymbol*>(_base.get());
++  auto* glyph = dynamic_cast<CharBox*>(b.get());
+   if (acc != nullptr) {
+     // special case: accent
+     auto box = acc->_base->createBox(*(env.crampStyle()));
+@@ -499,12 +500,11 @@
+ 
+     shiftUp = hor->_height - tf->getSupDrop(supStyle.getStyle());
+     shiftDown = hor->_depth + tf->getSubDrop(subStyle.getStyle());
+-  } else if (cs != nullptr) {
+-    shiftUp = shiftDown = 0;
+-    sptr<CharFont> pcf = cs->getCharFont(*tf);
+-    CharFont& cf = *pcf;
+-    if (!cs->isMarkedAsTextSymbol() || !tf->hasSpace(cf.fontId)) {
+-      delta = tf->getChar(cf, style).getItalic();
++  } else if (cs != nullptr || glyph != nullptr) {
++    // A font wrapper such as boldsymbol can still produce a single glyph.
++    // Its italic correction belongs to the glyph in the selected font.
++    if (cs == nullptr || !cs->isMarkedAsTextSymbol() || !tf->hasSpace(lastFontId)) {
++      delta = glyph != nullptr ? glyph->italicCorrection() : tf->getChar(*cs->getCharFont(*tf), style).getItalic();
+     }
+     if (delta > PREC && _sub == nullptr) {
+       hor->add(sptrOf<StrutBox>(delta, 0.f, 0.f, 0.f));

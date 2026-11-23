@@ -1,0 +1,413 @@
+#include "markdown.hpp"
+#include <cmark-gfm.h>
+#include <cmark-gfm-core-extensions.h>
+#include <algorithm>
+#include <cctype>
+#include <memory>
+#include <regex>
+#include <string_view>
+#include <cmark-gfm/houdini.h>
+
+namespace {
+std::string plain(cmark_node *n) {
+    if (auto s = cmark_node_get_literal(n))
+        return s;
+    std::string result;
+    for (auto c = cmark_node_first_child(n); c; c = cmark_node_next(c))
+        result += plain(c);
+    return result;
+}
+struct Reader {
+    const std::string &s;
+    int size;
+    std::vector<int> lines{0};
+    // cmark identifies the container. The text after each physical quote prefix
+    // is what belongs to TeX; the editor still addresses the original bytes.
+    std::vector<int> content_start;
+    struct QuotePrefix {
+        int id, end;
+    };
+    std::vector<std::vector<QuotePrefix>> quotes;
+    Document doc;
+    std::vector<bool> protected_text;
+    std::vector<bool> math_text;
+    explicit Reader(const std::string &src)
+        : s(src), size(src.size()), protected_text(size), math_text(size) {
+        for (int i = 0; i < size; ++i)
+            if (s[i] == '\n')
+                lines.push_back(i + 1);
+        content_start = lines;
+        quotes.resize(lines.size());
+    }
+    int start(int line) const {
+        return line > 0 && line <= int(lines.size()) ? lines[line - 1] : size;
+    }
+    int end(int line) const {
+        return line < int(lines.size()) ? lines[line] - 1 : size;
+    }
+    Range range(cmark_node *n) const {
+        int l = cmark_node_get_start_line(n), r = cmark_node_get_end_line(n);
+        if (!l || !r)
+            return {};
+        return {std::clamp(start(l) + cmark_node_get_start_column(n) - 1, start(l), end(l)),
+                std::clamp(start(r) + cmark_node_get_end_column(n), start(r), end(r))};
+    }
+    void protect(Range r) {
+        if (r.a < r.b)
+            std::fill(protected_text.begin() + r.a, protected_text.begin() + r.b, true);
+    }
+    void hide(int a, int b, Range owner) {
+        if (b > a)
+            doc.syntax.push_back({{a, b}, owner});
+    }
+    void object(Range r, Kind kind, std::string value = {}) {
+        doc.objects.push_back({r, kind, std::move(value), {}, {}, {}});
+    }
+    void node(cmark_node *n) {
+        auto r = range(n);
+        auto t = cmark_node_get_type(n);
+        const std::string name = cmark_node_get_type_string(n);
+        int l = cmark_node_get_start_line(n), last = cmark_node_get_end_line(n);
+        auto first = cmark_node_first_child(n);
+        auto style = [&](std::string id) { doc.spans.push_back({r, std::move(id)}); };
+        if (r.a < r.b && protected_text[r.a] && t != CMARK_NODE_DOCUMENT)
+            return;
+        if (t == CMARK_NODE_HEADING) {
+            int level = cmark_node_get_heading_level(n);
+            style("h" + std::to_string(level));
+            doc.headings.push_back({r.a, level, plain(n)});
+            if (first) {
+                hide(r.a, range(first).a, r);
+                hide(range(cmark_node_last_child(n)).b, r.b, r);
+            }
+        } else if (t == CMARK_NODE_EMPH || t == CMARK_NODE_STRONG || name == "strikethrough") {
+            style(t == CMARK_NODE_EMPH ? "em" : t == CMARK_NODE_STRONG ? "strong" : "strike");
+            if (first) {
+                hide(r.a, range(first).a, r);
+                hide(range(cmark_node_last_child(n)).b, r.b, r);
+            }
+        } else if (t == CMARK_NODE_CODE) {
+            // cmark reports the contents of a code span, excluding its backticks.
+            int a = r.a, b = r.b;
+            while (a > 0 && s[a - 1] == '`')
+                --a;
+            while (b < size && s[b] == '`')
+                ++b;
+            Range full{a, b};
+            hide(a, r.a, full);
+            hide(r.b, b, full);
+            protect(full);
+            style("inline-code");
+        } else if (t == CMARK_NODE_CODE_BLOCK) {
+            int len = 0, off = 0;
+            char marker = 0;
+            bool fenced = cmark_node_get_fenced(n, &len, &off, &marker);
+            int a = r.a, b = r.b, info = a, info_end = a;
+            if (fenced) {
+                info = a;
+                while (info < end(l) && s[info] == marker)
+                    ++info;
+                while (info < end(l) && (s[info] == ' ' || s[info] == '\t'))
+                    ++info;
+                info_end = info;
+                while (info_end < end(l) && !isspace((unsigned char)s[info_end]))
+                    ++info_end;
+                a = std::min(r.b, start(l + 1));
+                int j = content_start[last - 1];
+                while (j < r.b && (s[j] == ' ' || s[j] == '\t'))
+                    ++j;
+                // cmark omits the closing fence from its literal and ends each
+                // body line with a newline, even for a file ending mid-line.
+                std::string_view literal(cmark_node_get_literal(n));
+                bool closed = j < r.b && s[j] == marker &&
+                              last - l == 1 + std::count(literal.begin(), literal.end(), '\n');
+                if (closed) {
+                    b = std::max(a, start(last) - 1);
+                    // Keep the body's final newline with its code line. Folding
+                    // the closing fence and its newline removes the phantom row.
+                    // An empty block keeps one visible row for its panel.
+                    hide(start(last), a == start(last) ? r.b : std::min(size, end(last) + 1), r);
+                }
+                int opening = r.a;
+                if (s.find_first_not_of(" \t", content_start[l - 1]) == size_t(r.a))
+                    opening = start(l);
+                hide(opening, std::min(a, r.b), r);
+            }
+            doc.code.push_back({r, {a, b}, {info, info_end}, s.substr(info, info_end - info), fenced});
+            protect(r);
+            style("code-block");
+            return;
+        } else if (t == CMARK_NODE_BLOCK_QUOTE) {
+            style("quote");
+            for (int row = l; row <= last; ++row) {
+                auto &prefix = content_start[row - 1];
+                int i = row == l ? std::max(prefix, r.a) : prefix;
+                while (i < end(row) && (s[i] == ' ' || s[i] == '\t'))
+                    ++i;
+                if (i < end(row) && s[i] == '>') {
+                    int next = i + 1;
+                    if (next < end(row) && (s[next] == ' ' || s[next] == '\t'))
+                        ++next;
+                    hide(i, next, {start(row), end(row)});
+                    prefix = next;
+                }
+                quotes[row - 1].push_back({r.a, prefix});
+            }
+        } else if (t == CMARK_NODE_ITEM || name == "tasklist") {
+            int i = r.a;
+            if (i < r.b && (s[i] == '-' || s[i] == '*' || s[i] == '+')) {
+                int j = i + 1;
+                while (j < end(l) && s[j] == ' ')
+                    ++j;
+                if (j + 2 < end(l) && s[j] == '[' && s[j + 2] == ']')
+                    object({i, j + 3}, Kind::Task, s.substr(j + 1, 1));
+                else
+                    object({i, i + 1}, Kind::Bullet);
+            }
+        } else if (t == CMARK_NODE_LINK && first) {
+            style("link");
+            doc.links.push_back({r, cmark_node_get_url(n)});
+            hide(r.a, range(first).a, r);
+            hide(range(cmark_node_last_child(n)).b, r.b, r);
+        } else if (t == CMARK_NODE_IMAGE) {
+            object(r, Kind::Picture, cmark_node_get_url(n));
+            protect(r);
+            return;
+        } else if (name == "table") {
+            object(r, Kind::Table);
+            auto &obj = doc.objects.back();
+            auto aligns = cmark_gfm_extensions_get_table_alignments(n);
+            if (aligns)
+                obj.align.assign((const char *)aligns, cmark_gfm_extensions_get_table_columns(n));
+            for (auto row = first; row; row = cmark_node_next(row)) {
+                auto &cells = obj.cells.emplace_back();
+                auto &positions = obj.cell_ranges.emplace_back();
+                for (auto cell = cmark_node_first_child(row); cell; cell = cmark_node_next(cell)) {
+                    cells.push_back(plain(cell));
+                    auto span = range(cell);
+                    while (span.a < span.b && s[span.a] == ' ')
+                        ++span.a;
+                    while (span.b > span.a && s[span.b - 1] == ' ')
+                        --span.b;
+                    positions.push_back(span);
+                }
+            }
+            protect(r);
+            return;
+        } else if (t == CMARK_NODE_THEMATIC_BREAK)
+            object(r, Kind::Rule);
+        else if (t == CMARK_NODE_HTML_INLINE || t == CMARK_NODE_HTML_BLOCK) {
+            protect(r);
+            style("syntax");
+        } else if (t == CMARK_NODE_FOOTNOTE_REFERENCE && r.b - r.a > 3) {
+            hide(r.a, r.a + 2, r);
+            hide(r.b - 1, r.b, r);
+            style("footnote");
+        } else if (t == CMARK_NODE_FOOTNOTE_DEFINITION) {
+            int a = start(l);
+            doc.spans.push_back({{a, r.a}, "footnote"});
+        } else if (t == CMARK_NODE_TEXT && r.b > r.a && plain(n) != s.substr(r.a, r.b - r.a)) {
+            for (int i = r.a; i + 1 < r.b; ++i) {
+                if (math_text[i])
+                    continue;
+                if (s[i] == '\\' && ispunct((unsigned char)s[i + 1])) {
+                    hide(i, i + 1, {i, i + 2});
+                    ++i;
+                } else if (s[i] == '&') {
+                    cmark_strbuf decoded;
+                    cmark_strbuf_init(cmark_get_default_mem_allocator(), &decoded, 8);
+                    int count =
+                        houdini_unescape_ent(&decoded, (const uint8_t *)s.data() + i + 1, r.b - i - 1);
+                    if (count > 0) {
+                        object({i, i + count + 1}, Kind::Literal, cmark_strbuf_cstr(&decoded));
+                        i += count;
+                    }
+                    cmark_strbuf_free(&decoded);
+                }
+            }
+        }
+        for (auto c = first; c; c = cmark_node_next(c))
+            node(c);
+    }
+    bool escaped(int p) const {
+        int k = p;
+        while (k > 0 && s[k - 1] == '\\')
+            --k;
+        return (p - k) % 2;
+    }
+    // Strip exactly the containers surrounding the opening delimiter. A leading
+    // greater-than sign on a later TeX line can be a comparison operator.
+    int math_start(int row, int first) const {
+        auto depth = quotes[first].size();
+        if (depth == 0)
+            return lines[row];
+        if (quotes[row].size() < depth || quotes[row][depth - 1].id != quotes[first].back().id)
+            return -1;
+        return quotes[row][depth - 1].end;
+    }
+    void fold_separators(int first, int last) {
+        for (int row : {first - 1, last + 1}) {
+            if (row < 0 || row >= int(lines.size()) || quotes[row].size() != quotes[first].size() ||
+                math_start(row, first) < 0)
+                continue;
+            int e = end(row + 1);
+            if (e < size && s.find_first_not_of(" \t", content_start[row]) >= size_t(e))
+                doc.block_spacing.push_back({lines[row], e + 1});
+        }
+    }
+    void math() {
+        for (int i = 0; i < size; ++i) {
+            if (protected_text[i] || escaped(i))
+                continue;
+            bool dollar = s[i] == '$', back = s.compare(i, 2, "\\[") == 0 || s.compare(i, 2, "\\(") == 0;
+            if (!dollar && !back)
+                continue;
+            bool block = s.compare(i, 2, "$$") == 0 || s.compare(i, 2, "\\[") == 0;
+            int k = block || back ? 2 : 1;
+            if (!block && dollar && (i + 1 >= size || isspace((unsigned char)s[i + 1])))
+                continue;
+            std::string close = back ? (block ? "\\]" : "\\)") : (block ? "$$" : "$");
+            int first = std::upper_bound(lines.begin(), lines.end(), i) - lines.begin() - 1;
+            int row = first;
+            for (int j = i + k; j < size; ++j) {
+                if (s[j] == '\n') {
+                    if (!block || row + 1 == int(lines.size()) || math_start(row + 1, first) < 0)
+                        break;
+                    ++row;
+                    j = math_start(row, first) - 1;
+                    continue;
+                }
+                if (protected_text[j])
+                    break;
+                if (s.compare(j, k, close) == 0 && !escaped(j) && j > i + k &&
+                    (block || back || !isspace((unsigned char)s[j - 1]))) {
+                    bool own_line = s.find_first_not_of(" \t", content_start[first]) == size_t(i) &&
+                                    s.find_first_not_of(" \t", j + k) >= size_t(end(row + 1));
+                    bool display = block && (own_line || (first != row && s[i + k] == '\n'));
+                    std::string tex;
+                    for (int line = first; line <= row; ++line) {
+                        int a = line == first ? i + k : math_start(line, first);
+                        int b = line == row ? j : end(line + 1);
+                        if (line != first)
+                            tex += '\n';
+                        tex.append(s, a, b - a);
+                    }
+                    object({i, j + k}, display ? Kind::DisplayMath : Kind::InlineMath, std::move(tex));
+                    doc.objects.back().edit_offset =
+                        s[i + k] == '\n' ? math_start(first + 1, first) : i + k;
+                    bool standalone =
+                        display && own_line && s.find_first_not_of(" \t>", lines[first]) == size_t(i);
+                    if (standalone) {
+                        auto &formula = doc.objects.back();
+                        formula.display_lines = {lines[first], end(row + 1)};
+                        formula.preview_offset = lines[row];
+                    }
+                    i = j + k - 1;
+                    break;
+                }
+            }
+        }
+    }
+    Document run() {
+        std::string shadow = s;
+        if (s.substr(0, end(1)) == "---") {
+            for (int l = 2; l <= int(lines.size()); ++l) {
+                auto line = s.substr(start(l), end(l) - start(l));
+                if (line != "---" && line != "...")
+                    continue;
+                Range r{0, end(l)};
+                protect(r);
+                doc.spans.push_back({r, "front"});
+                doc.code.push_back({r, {start(2), start(l)}, {0, 0}, "yaml", false});
+                for (int i = 0; i < r.b; ++i)
+                    if (shadow[i] != '\n')
+                        shadow[i] = ' ';
+                break;
+            }
+        }
+        // Recognize the literal site-relative asset expression used by Jekyll posts.
+        // Padding keeps all following source positions exact. No template is executed.
+        static const std::regex asset(
+            R"rx(\(\{\{\s*["']([^"'\n]+)["']\s*\|\s*(?:absolute_url|relative_url)\s*\}\}\))rx");
+        for (std::sregex_iterator it(s.begin(), s.end(), asset), end; it != end; ++it) {
+            auto m = *it;
+            std::string url = "<" + m[1].str() + ">";
+            if (url[1] != '/')
+                url.insert(1, "/");
+            int room = m.length() - 2;
+            if (int(url.size()) > room)
+                continue;
+            url.resize(room, ' ');
+            shadow.replace(m.position() + 1, room, url);
+        }
+        auto front = doc;
+        auto front_protected = protected_text;
+        cmark_gfm_core_extensions_ensure_registered();
+        auto walk = [&] {
+            auto parser = cmark_parser_new(CMARK_OPT_FOOTNOTES | CMARK_OPT_SOURCEPOS);
+            for (auto id : {"table", "tasklist", "strikethrough", "autolink", "tagfilter"})
+                cmark_parser_attach_syntax_extension(parser, cmark_find_syntax_extension(id));
+            cmark_parser_feed(parser, shadow.data(), shadow.size());
+            auto root = cmark_parser_finish(parser);
+            node(root);
+            cmark_node_free(root);
+            cmark_parser_free(parser);
+        };
+        walk();
+        auto before = doc.objects.size();
+        math();
+        if (doc.objects.size() > before) {
+            // TeX subscripts, asterisks and escapes belong to TeX. Mask the islands
+            // without moving cmark’s byte columns or altering the editable source.
+            std::vector<Object> formulas(doc.objects.begin() + before, doc.objects.end());
+            auto titles = doc.headings;
+            for (auto &o : formulas) {
+                int line = std::upper_bound(lines.begin(), lines.end(), o.range.a) - lines.begin() - 1;
+                int first = line;
+                for (int i = o.range.a; i < o.range.b; ++i) {
+                    math_text[i] = true;
+                    if (shadow[i] == '\n')
+                        ++line;
+                    else if (i >= math_start(line, first))
+                        shadow[i] = 'x';
+                }
+            }
+            doc = std::move(front);
+            protected_text = std::move(front_protected);
+            content_start = lines;
+            for (auto &line : quotes)
+                line.clear();
+            walk();
+            for (auto &h : doc.headings)
+                for (auto &old : titles)
+                    if (h.offset == old.offset) {
+                        h.title = old.title;
+                        break;
+                    }
+            for (auto &o : formulas)
+                doc.objects.push_back(std::move(o));
+        }
+        auto row_of = [&](int byte) {
+            return int(std::upper_bound(lines.begin(), lines.end(), byte) - lines.begin()) - 1;
+        };
+        for (const auto &code : doc.code)
+            if (code.fenced)
+                fold_separators(row_of(code.range.a), row_of(code.range.b));
+        for (auto &o : doc.objects) {
+            auto row = row_of(o.range.a);
+            if (o.display_lines.b > o.display_lines.a && s[o.range.a] == '$')
+                fold_separators(row, row_of(o.range.b));
+            o.quoted = !quotes[row].empty();
+            if (o.preview_offset < 0)
+                o.preview_offset = o.quoted && o.range.a == content_start[row] &&
+                                           s.find_first_not_of(" \t>", lines[row]) == size_t(o.range.a)
+                                       ? lines[row]
+                                       : o.range.a;
+        }
+        return std::move(doc);
+    }
+};
+} // namespace
+Document parse_markdown(const std::string &source) {
+    return Reader(source).run();
+}

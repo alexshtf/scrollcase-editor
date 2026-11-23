@@ -1,0 +1,459 @@
+#include "../src/editor.hpp"
+#include <algorithm>
+#include <cassert>
+#include <filesystem>
+#include <iostream>
+
+static void render_frames(int ms) {
+    auto until = g_get_monotonic_time() + ms * 1000;
+    do {
+        g_main_context_iteration(nullptr, false);
+        g_usleep(1000);
+    } while (g_get_monotonic_time() < until);
+}
+
+static std::string selected(GtkTextBuffer *buffer) {
+    GtkTextIter a, z;
+    assert(gtk_text_buffer_get_selection_bounds(buffer, &a, &z));
+    char *raw = gtk_text_buffer_get_text(buffer, &a, &z, true);
+    std::string value(raw);
+    g_free(raw);
+    return value;
+}
+
+static const std::string theorem =
+    "A [link](https://example.org/long-link-target) and **emphasis** before the theorem.\n\n"
+    "> Suppose $x$ is positive.\n>\n> $$\n> f(x) = x > 0\n> $$\n>\n> Conclusion.\n\n"
+    "One more [link](https://example.org/elsewhere) after the theorem.\n";
+
+static void check_quote_parser() {
+    auto doc = parse_markdown(theorem);
+    assert(doc.objects.size() == 2);
+    auto &formula = doc.objects[1];
+    assert(formula.kind == Kind::DisplayMath && formula.quoted && formula.value == "\nf(x) = x > 0\n");
+    assert(theorem.substr(formula.range.a, formula.range.b - formula.range.a) ==
+           "$$\n> f(x) = x > 0\n> $$");
+    assert(doc.block_spacing.size() == 2);
+    for (auto r : doc.block_spacing)
+        assert(theorem.substr(r.a, r.b - r.a) == ">\n");
+    auto nested = parse_markdown("> > $$\n> > a > b\n> > $$\n");
+    assert(nested.objects.size() == 1 && nested.objects[0].value == "\na > b\n");
+    assert(theorem.compare(formula.edit_offset, 4, "f(x)") == 0);
+    auto comparison = parse_markdown("> $$\n> x\n> > 0\n> $$\n");
+    assert(comparison.objects.size() == 1 && comparison.objects[0].value == "\nx\n> 0\n");
+    auto unquoted = parse_markdown("$$\nx\n> 0\n$$\n");
+    assert(unquoted.objects.size() == 1 && unquoted.objects[0].value == "\nx\n> 0\n");
+    auto single = parse_markdown("> $$x$$");
+    assert(single.objects.size() == 1 && single.objects[0].kind == Kind::DisplayMath);
+    auto inline_formula = parse_markdown("> Compare $$x$$ with $$y$$.\n");
+    assert(inline_formula.objects.size() == 2 && inline_formula.objects[0].kind == Kind::InlineMath);
+    auto unclosed = parse_markdown("> $$\n> f(x)\n\nOutside\n$$\n");
+    assert(unclosed.objects.empty());
+    auto fenced = parse_markdown("> ```text\n> $$\n> f(x)\n> $$\n> ```");
+    assert(fenced.objects.empty());
+    const std::string quoted_code = "> Before\n>\n> ~~~c\n> x\n>\n> y\n> ~~~\n>\n> After\n";
+    auto quoted = parse_markdown(quoted_code);
+    assert(quoted.code.size() == 1 && quoted.block_spacing.size() == 2);
+    for (auto r : quoted.block_spacing)
+        assert(quoted_code.substr(r.a, r.b - r.a) == ">\n");
+    auto closing = quoted_code.find("> ~~~\n");
+    assert(std::any_of(quoted.syntax.begin(), quoted.syntax.end(), [&](const Syntax &syntax) {
+        return syntax.range.a == int(closing) && syntax.range.b == int(closing) + 6;
+    }));
+    const std::string open = "```text\nx\n    ```";
+    assert(parse_markdown(open).code.at(0).body.b == int(open.size()));
+}
+
+static void check_quote_layout(Editor &editor) {
+    editor.load(theorem, ".");
+    editor.refresh();
+    render_frames(60);
+    auto b = editor.active_buffer();
+    auto tv = GTK_TEXT_VIEW(editor.view);
+    auto line_height = [&](int line) {
+        GtkTextIter it;
+        gtk_text_buffer_get_iter_at_line(b, &it, line);
+        int h;
+        gtk_text_view_get_line_yrange(tv, &it, nullptr, &h);
+        return h;
+    };
+    for (int line : {3, 4, 5, 7})
+        assert(line_height(line) == 0);
+    GtkTextIter equation;
+    gtk_text_buffer_get_iter_at_line(b, &equation, 6);
+    assert(gtk_text_iter_get_child_anchor(&equation));
+    GdkRectangle rect;
+    gtk_text_view_get_iter_location(tv, &equation, &rect);
+    assert(rect.width > 0 && rect.x + rect.width <= gtk_widget_get_width(editor.view));
+    // Exercise the exact GTK hit-testing path used by a mouse drag, including
+    // whitespace between paragraphs containing links and rendered equations.
+    GtkTextIter start, end;
+    gtk_text_buffer_get_start_iter(b, &start);
+    GdkRectangle visible;
+    gtk_text_view_get_visible_rect(tv, &visible);
+    for (int y = visible.y; y < visible.y + visible.height; ++y) {
+        int trailing;
+        gtk_text_view_get_iter_at_position(tv, &end, &trailing, visible.width / 2, y);
+        gtk_text_buffer_select_range(b, &end, &start);
+    }
+    editor.toggle();
+    assert(editor.text() == theorem && !gtk_text_buffer_get_modified(editor.active_buffer()));
+    editor.toggle();
+    editor.jump(theorem.find("f(x)") + 4);
+    assert(editor.enter());
+    auto expected = theorem;
+    expected.insert(theorem.find("f(x)") + 4, "\n> ");
+    assert(editor.text() == expected);
+    editor.undo(false);
+    assert(editor.text() == theorem);
+}
+
+static void check_math_layout() {
+    auto render = [](const std::string &tex, Kind kind = Kind::DisplayMath) {
+        Object formula{};
+        formula.kind = kind;
+        formula.value = tex;
+        auto image = paint_object(formula, ".", 780, false);
+        assert(image.surface);
+        return image;
+    };
+    for (std::string argument : {R"(_{\boldsymbol y})", R"(_{\substack{U\in R^d \\ Z\in R^n}})"}) {
+        auto display = render("\\min" + argument);
+        auto below = render("\\min\\limits" + argument);
+        auto beside = render("\\min\\nolimits" + argument);
+        assert(display.height == below.height && display.width == below.width &&
+               display.depth > beside.depth);
+        auto in_text = render("\\min" + argument, Kind::InlineMath);
+        auto text_side = render("\\min\\nolimits" + argument, Kind::InlineMath);
+        assert(in_text.height == text_side.height && in_text.width == text_side.width);
+    }
+    // The right-leaning bold T needs at least as much room for its
+    // superscript as the ordinary italic T in the bundled math font.
+    assert(render(R"(\boldsymbol T^T)").width >= render("T^T").width);
+}
+
+static void check_picture_resolution() {
+    char *tmp = g_dir_make_tmp("folio-picture-XXXXXX", nullptr);
+    assert(tmp);
+    std::filesystem::path dir(tmp);
+    g_free(tmp);
+    auto file = dir / "stripes.png";
+    auto surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1000, 840);
+    auto cr = cairo_create(surface);
+    cairo_set_source_rgb(cr, 1, 1, 1);
+    for (int x = 0; x < 1000; x += 2)
+        cairo_rectangle(cr, x, 0, 1, 840);
+    cairo_fill(cr);
+    cairo_destroy(cr);
+    assert(cairo_surface_write_to_png(surface, file.c_str()) == CAIRO_STATUS_SUCCESS);
+    cairo_surface_destroy(surface);
+    Object diagram{};
+    diagram.kind = Kind::Picture;
+    diagram.value = file.filename();
+    for (int density : {1, 2}) {
+        auto image = paint_object(diagram, dir, 780, false, "Noto Serif", density);
+        assert(image.width == 500 && image.height == 420 && image.texture);
+        assert(gdk_texture_get_width(image.texture.get()) == density * image.width);
+        assert(gdk_texture_get_height(image.texture.get()) == density * image.height);
+        if (density == 2) {
+            auto reader = gdk_texture_downloader_new(image.texture.get());
+            gdk_texture_downloader_set_format(reader, GDK_MEMORY_R8G8B8A8);
+            size_t stride;
+            auto bytes = gdk_texture_downloader_download_bytes(reader, &stride);
+            auto pixels = static_cast<const guint8 *>(g_bytes_get_data(bytes, nullptr));
+            for (int x = 0; x < 1000; ++x)
+                assert(pixels[stride + 4 * x] == (x % 2 == 0 ? 255 : 0));
+            g_bytes_unref(bytes);
+            gdk_texture_downloader_free(reader);
+        }
+    }
+    std::filesystem::remove(file);
+    std::filesystem::remove(dir);
+}
+
+static void check_code_spacing(Editor &editor) {
+    auto layout = [&](const std::string &separator, bool editing) {
+        std::string before = "A paragraph.\n";
+        std::string src = before + separator + "```python\nfirst\n\nlast\n```\n" + separator + "After.\n";
+        editor.load(src, ".");
+        editor.refresh();
+        if (editing)
+            editor.jump(src.find("first"));
+        editor.refresh();
+        render_frames(35);
+        auto b = editor.active_buffer();
+        auto tv = GTK_TEXT_VIEW(editor.view);
+        auto line = [&](size_t offset) {
+            GtkTextIter it;
+            gtk_text_buffer_get_iter_at_offset(b, &it, offset);
+            int y, h;
+            gtk_text_view_get_line_yrange(tv, &it, &y, &h);
+            return std::pair{y, h};
+        };
+        assert(line(src.find("\n\nlast") + 1).second > 0);
+        if (!editing)
+            assert(line(src.find("```\n")).second == 0);
+        assert(editor.text() == src);
+        return std::pair{line(src.find("first")).first, line(src.find("After.")).first};
+    };
+    for (bool editing : {false, true})
+        assert(layout("", editing) == layout(" \t\n", editing));
+}
+
+static void check_code_undo(Editor &editor) {
+    std::string src;
+    for (int i = 0; i < 90; ++i)
+        src += "A paragraph with $x$ and a [link](long/path).\n\n";
+    src += "```python\n";
+    for (int i = 0; i < 60; ++i)
+        src += "value_" + std::to_string(i) + " = 'café'\n";
+    src += "```\n\nAfter.\n";
+    editor.load(src, ".");
+    editor.refresh();
+    size_t target = src.find("value_35") + 8;
+    editor.jump(target);
+    editor.refresh();
+    render_frames(300);
+    auto b = editor.active_buffer();
+    auto tv = GTK_TEXT_VIEW(editor.view);
+    GtkTextIter caret;
+    gtk_text_buffer_get_iter_at_mark(b, &caret, gtk_text_buffer_get_insert(b));
+    gtk_text_view_scroll_to_iter(tv, &caret, 0, true, 0, .5);
+    render_frames(300);
+    auto position = [&] {
+        gtk_text_buffer_get_iter_at_mark(b, &caret, gtk_text_buffer_get_insert(b));
+        GdkRectangle rect, visible;
+        gtk_text_view_get_iter_location(tv, &caret, &rect);
+        gtk_text_view_get_visible_rect(tv, &visible);
+        assert(rect.y >= visible.y && rect.y + rect.height <= visible.y + visible.height);
+        return rect.y - visible.y;
+    };
+    int initial_y = position(), initial_offset = gtk_text_iter_get_offset(&caret);
+    gtk_text_buffer_begin_user_action(b);
+    gtk_text_buffer_insert_at_cursor(b, "α", -1);
+    gtk_text_buffer_end_user_action(b);
+    // Undo before the queued projection refresh, as with fast key events.
+    for (bool redo : {false, true, false}) {
+        editor.undo(redo);
+        render_frames(140);
+        assert(editor.text() == (redo ? std::string(src).insert(target, "α") : src));
+        assert(position() == initial_y);
+        assert(gtk_text_iter_get_offset(&caret) == initial_offset + int(redo));
+    }
+    editor.jump(0);
+    editor.refresh();
+    render_frames(300);
+    editor.undo(true);
+    render_frames(350);
+    position();
+    assert(gtk_text_iter_get_offset(&caret) == initial_offset + 1);
+}
+
+// The preview inserts GTK child anchors among editable UTF-8 characters.
+// Exercise the source-offset mapping and history through public editing commands.
+int main(int argc, char **argv) {
+    check_quote_parser();
+    const std::string sample = "---\ntitle: '$not_math$'\n---\n\n# Résumé\n\n"
+                               "α **bold** $$x_1$$ and `$not_math$`.\n\n"
+                               "$$\n\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}\n$$\n\n"
+                               "| A | B |\n|---|---|\n| x | y |\n\n"
+                               "```python\nprint('$code$')\n```\n\n"
+                               "- [ ] task\n\n![plot]({{ \"assets/plot.png\" | absolute_url }})\n";
+    auto doc = parse_markdown(sample);
+    auto count = [&](Kind kind) {
+        return std::count_if(doc.objects.begin(), doc.objects.end(),
+                             [&](auto &o) { return o.kind == kind; });
+    };
+    assert(count(Kind::InlineMath) == 1 && count(Kind::DisplayMath) == 1);
+    assert(count(Kind::Task) == 1 && count(Kind::Table) == 1 && count(Kind::Picture) == 1);
+    assert(doc.headings.size() == 1 && doc.headings[0].title == "Résumé");
+    assert(doc.code.size() == 2 && doc.code[0].id == "yaml" && doc.code[1].id == "python");
+    auto lang = doc.code[1].language;
+    assert(sample.substr(lang.a, lang.b - lang.a) == "python");
+    for (auto &o : doc.objects) {
+        assert(o.range.a >= 0 && o.range.b <= int(sample.size()));
+        if (o.kind == Kind::Picture)
+            assert(o.value == "/assets/plot.png");
+        if (o.kind == Kind::Table) {
+            auto cell = o.cell_ranges.at(1).at(1);
+            assert(sample.substr(cell.a, cell.b - cell.a) == "y");
+        }
+    }
+    auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
+    assert(unmatched.objects.empty() && unmatched.code.size() == 1);
+    if (argc < 2 || std::string(argv[1]) != "--gtk") {
+        std::cout << "Markdown checks passed\n";
+        return 0;
+    }
+    gtk_init();
+    init_math((std::filesystem::canonical(argv[0]).parent_path() / "MicroTeX/res").string());
+    auto win = gtk_window_new();
+    auto box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    auto split = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+    auto side = gtk_label_new("Files");
+    gtk_widget_set_size_request(side, 180, -1);
+    gtk_paned_set_start_child(GTK_PANED(split), side);
+    gtk_paned_set_resize_start_child(GTK_PANED(split), false);
+    gtk_paned_set_shrink_start_child(GTK_PANED(split), false);
+    gtk_paned_set_position(GTK_PANED(split), 180);
+    gtk_paned_set_end_child(GTK_PANED(split), box);
+    gtk_window_set_child(GTK_WINDOW(win), split);
+    Editor editor;
+    gtk_box_append(GTK_BOX(box), editor.pane);
+    gtk_box_append(GTK_BOX(box), editor.languages);
+    editor.load(sample, ".");
+    editor.refresh();
+    assert(editor.text() == sample);
+    auto b = GTK_TEXT_BUFFER(editor.buffer);
+    assert(gtk_text_buffer_get_char_count(b) > g_utf8_strlen(sample.c_str(), -1));
+    editor.jump(sample.find("bold") + 2);
+    editor.refresh();
+    gtk_text_buffer_insert_at_cursor(b, "ñ", -1);
+    editor.refresh();
+    std::string expected = sample;
+    expected.insert(sample.find("bold") + 2, "ñ");
+    assert(editor.text() == expected);
+    editor.toggle();
+    assert(editor.text() == expected);
+    assert(gtk_text_buffer_get_char_count(editor.active_buffer()) == g_utf8_strlen(expected.c_str(), -1));
+    assert(gtk_text_buffer_get_char_count(b) > gtk_text_buffer_get_char_count(editor.active_buffer()));
+    editor.undo(false);
+    editor.refresh();
+    assert(editor.text() == sample);
+    editor.undo(true);
+    editor.refresh();
+    assert(editor.text() == expected);
+    editor.toggle();
+    editor.jump(expected.find("print"));
+    editor.refresh();
+    assert(gtk_widget_get_visible(editor.languages));
+    auto menu = GTK_DROP_DOWN(editor.languages);
+    auto model = gtk_drop_down_get_model(menu);
+    for (guint i = 0; i < g_list_model_get_n_items(model); ++i) {
+        if (std::string(gtk_string_list_get_string(GTK_STRING_LIST(model), i)) == "Rust") {
+            gtk_drop_down_set_selected(menu, i);
+            break;
+        }
+    }
+    assert(editor.text().find("```rust\nprint") != std::string::npos);
+    editor.undo(false);
+    editor.refresh();
+    assert(editor.text() == expected);
+    editor.load("```cpp", ".");
+    editor.refresh();
+    editor.jump(6);
+    assert(editor.enter());
+    assert(editor.text() == "```cpp\n\n```");
+    editor.load("- [x] one", ".");
+    editor.refresh();
+    editor.jump(9);
+    assert(editor.enter());
+    assert(editor.text() == "- [x] one\n- [ ] ");
+    editor.refresh();
+    assert(editor.enter());
+    assert(editor.text() == "- [x] one\n");
+    editor.load("$$", ".");
+    editor.refresh();
+    editor.jump(2);
+    assert(editor.enter());
+    assert(editor.text() == "$$\n\n$$");
+    // Frames exercise GTK's text layout and snapshot paths during a scrolled switch.
+    gtk_window_set_default_size(GTK_WINDOW(win), 800, 500);
+    gtk_window_present(GTK_WINDOW(win));
+    render_frames(50);
+    check_math_layout();
+    check_picture_resolution();
+    check_code_spacing(editor);
+    check_code_undo(editor);
+    std::string article;
+    for (int i = 0; i < 75; ++i)
+        article += "## A section\n\nA café with $x_{t+1}$ and **emphasis**.\n\n";
+    editor.load(article, ".");
+    editor.refresh();
+    render_frames(75);
+    auto search = gtk_source_search_context_new(editor.buffer, nullptr);
+    GtkTextIter at;
+    gtk_text_buffer_get_start_iter(b, &at);
+    while (!gtk_text_iter_get_child_anchor(&at) && gtk_text_iter_forward_char(&at)) {
+    }
+    auto anchor = gtk_text_iter_get_child_anchor(&at);
+    assert(anchor);
+    g_object_ref(anchor);
+    for (int i = 0; i < 40; ++i) {
+        auto adj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(editor.active_view()));
+        gtk_adjustment_set_value(adj, gtk_adjustment_get_upper(adj) * (1 + i % 7) / 10.);
+        editor.toggle();
+        render_frames(22);
+        assert(!gtk_text_child_anchor_get_deleted(anchor));
+    }
+    g_object_unref(search);
+    editor.toggle();
+    auto raw = editor.active_buffer();
+    auto start = article.rfind("café");
+    GtkTextIter a, z;
+    gtk_text_buffer_get_iter_at_offset(raw, &a,
+                                       g_utf8_pointer_to_offset(article.data(), article.data() + start));
+    z = a;
+    gtk_text_iter_forward_chars(&z, 4);
+    gtk_text_buffer_select_range(raw, &z, &a);
+    editor.toggle();
+    assert(selected(editor.active_buffer()) == "café");
+    editor.toggle();
+    assert(selected(editor.active_buffer()) == "café");
+    gtk_text_buffer_begin_user_action(raw);
+    gtk_text_buffer_delete_selection(raw, true, true);
+    gtk_text_buffer_insert_at_cursor(raw, "cafè", -1);
+    gtk_text_buffer_end_user_action(raw);
+    editor.toggle();
+    gtk_text_buffer_get_bounds(b, &a, &z);
+    char *projected = gtk_text_buffer_get_text(b, &a, &z, true);
+    std::string edited = article;
+    edited.replace(start, std::string("café").size(), "cafè");
+    assert(editor.text() == edited && projected == edited);
+    assert(!gtk_text_child_anchor_get_deleted(anchor));
+    g_free(projected);
+    g_object_unref(anchor);
+    editor.undo(false);
+    assert(editor.text() == article);
+    editor.set_zoom(110);
+    assert(editor.zoom_percent() == 110);
+    editor.set_zoom(1000);
+    assert(editor.zoom_percent() == 220);
+    editor.toggle();
+    editor.set_zoom(1);
+    assert(editor.zoom_percent() == 60);
+    editor.set_zoom(100);
+    editor.load("## Other file\n\n$x$\n", ".");
+    editor.toggle();
+    assert(gtk_text_buffer_get_char_count(b) > gtk_text_buffer_get_char_count(raw));
+    check_quote_layout(editor);
+    render_frames(70);
+    int window_width = gtk_widget_get_width(win);
+    int narrow = gtk_widget_get_width(editor.view);
+    auto allocate_split = [&] {
+        gtk_widget_allocate(split, gtk_widget_get_width(split), gtk_widget_get_height(split), -1, nullptr);
+    };
+    gtk_widget_set_visible(side, false);
+    allocate_split();
+    assert(gtk_widget_get_width(editor.view) >= narrow + 175);
+    gtk_widget_set_visible(side, true);
+    allocate_split();
+    assert(gtk_widget_get_width(editor.view) == narrow && gtk_widget_get_width(win) == window_width);
+    editor.set_fonts("DejaVu Serif", "Liberation Mono");
+    render_frames(60);
+    auto font_at = [](GtkWidget *widget) {
+        auto desc = pango_context_get_font_description(gtk_widget_get_pango_context(widget));
+        return std::string(pango_font_description_get_family(desc));
+    };
+    assert(font_at(editor.view).find("DejaVu Serif") != std::string::npos);
+    auto tag = gtk_text_tag_table_lookup(gtk_text_buffer_get_tag_table(b), "code-block");
+    char *family;
+    g_object_get(tag, "family", &family, nullptr);
+    assert(std::string(family) == "Liberation Mono");
+    g_free(family);
+    editor.toggle();
+    render_frames(60);
+    assert(font_at(editor.active_view()).find("Liberation Mono") != std::string::npos);
+    gtk_window_destroy(GTK_WINDOW(win));
+    std::cout << "GTK editing checks passed\n";
+}

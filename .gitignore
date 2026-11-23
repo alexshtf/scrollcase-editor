@@ -1,0 +1,6 @@
+/build/
+/.extra/
+/.cache/
+/compile_commands.json
+/core
+/core.[0-9]*

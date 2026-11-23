@@ -1,0 +1,106 @@
+#pragma once
+#include "markdown.hpp"
+#include "visual.hpp"
+#include <gtksourceview/gtksource.h>
+#include <functional>
+#include <map>
+#include <unordered_map>
+
+class Editor {
+  public:
+    GtkSourceBuffer *buffer;
+    GtkWidget *view;
+    GtkWidget *pane;
+    GtkWidget *languages;
+    Document doc;
+    std::string folder, workspace;
+    std::function<void(const std::string &)> open_link;
+    bool source = false;
+    std::function<void(bool)> updated;
+    Editor();
+    ~Editor();
+    void load(const std::string &text, const std::string &base);
+    std::string text() const;
+    void toggle();
+    GtkTextBuffer *active_buffer() const {
+        return source ? history : GTK_TEXT_BUFFER(buffer);
+    }
+    GtkWidget *active_view() const {
+        return source ? source_view : view;
+    }
+    GtkSourceBuffer *source_buffer() const {
+        return GTK_SOURCE_BUFFER(history);
+    }
+    int zoom_percent() const {
+        return zoom;
+    }
+    void set_zoom(int percent);
+    void set_fonts(std::string prose, std::string code);
+    const std::string &prose_font() const {
+        return prose_family;
+    }
+    const std::string &code_font() const {
+        return code_family;
+    }
+    void jump(int byte);
+    void format(const std::string &before, const std::string &after, bool prefix = false);
+    void queue(bool changed);
+    void refresh();
+    void undo(bool redo);
+    void draw_rules(GtkSnapshot *);
+    void resized(int);
+    bool enter();
+    void change_language();
+
+  private:
+    GtkTextBuffer *history;
+    GtkWidget *stack, *source_view;
+    GtkCssProvider *zoom_css;
+    std::string prose_family = "Noto Serif", code_family = "DejaVu Sans Mono";
+    int column = 150;
+    bool geometry_changed = true;
+    int zoom = 100, byte_cursor = 0;
+    bool projection_stale = false;
+    GtkTextIter from_source_offset(int offset) const;
+    struct Preview {
+        Range range;
+        Kind kind;
+        int offset;
+        int width;
+        Visual image;
+        std::string key;
+    };
+    std::vector<GtkTextChildAnchor *> anchors;
+    std::vector<int> anchor_bytes;
+    std::unordered_map<std::string, Visual> pictures;
+    void clear_anchors();
+    void synchronize_projection();
+    bool indent_code();
+    void index_anchors();
+    void reconcile(std::vector<Preview> &);
+    void mount(const Preview &preview);
+    void activate_object(Range, Kind);
+    GtkWidget *cell_entry = nullptr;
+    void close_cell();
+    void edit_cell(GtkWidget *, Range, double, double);
+    void copy(bool cut);
+    int source_offset(GtkTextIter) const;
+    std::vector<int> offsets;
+    std::vector<std::string> language_ids;
+    std::string contents;
+    int active_code = -1, last_width = -1;
+    std::vector<int> active_signature;
+    guint pending = 0;
+    bool changed = true, refreshing = false, force = true, dark = false;
+    GtkTextIter iter(int byte) const;
+    int byte(GtkTextIter at) const;
+    GtkTextTag *named(const std::string &name) const;
+    void apply(GtkTextTag *, Range);
+    struct Token {
+        int start, end;
+        GtkTextTag *tag;
+    };
+    std::unordered_map<std::string, std::vector<Token>> tokens;
+    void color_code(const CodeBlock &);
+    void replace(Range, const std::string &);
+};
