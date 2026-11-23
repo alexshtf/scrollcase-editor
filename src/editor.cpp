@@ -1226,6 +1226,13 @@ bool Editor::enter() {
     }
     bool yaml = a == 0 && line == "---";
     if ((yaml || line == "$$" || std::regex_match(line, m, fence)) && gtk_text_iter_ends_line(&it)) {
+        // An already paired opener should accept a normal line break.
+        for (const auto &code : doc.code)
+            if (code.range.a >= a && code.range.a <= p && code.body.b < code.range.b && code.range.b > p)
+                return false;
+        for (const auto &o : doc.objects)
+            if (o.kind == Kind::DisplayMath && o.range.a == a && o.range.b > p)
+                return false;
         bool opener =
             yaml ||
             (line == "$$"

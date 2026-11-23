@@ -371,6 +371,12 @@ int main(int argc, char **argv) {
     assert(editor.enter() && editor.text() == "~~~python\n    pass\n    \n~~~");
     editor.undo(false);
     assert(editor.text() == "~~~python\n    pass\n~~~");
+    editor.load("~~~python\nx\n~~~", ".");
+    editor.jump(9);
+    assert(!editor.enter());
+    editor.load("$$\nx\n$$", ".");
+    editor.jump(2);
+    assert(!editor.enter());
     editor.load("- [x] one", ".");
     editor.refresh();
     editor.jump(9);
