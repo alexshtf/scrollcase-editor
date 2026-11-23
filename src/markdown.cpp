@@ -144,7 +144,12 @@ struct Reader {
                     opening = start(l);
                 hide(opening, std::min(a, r.b), r);
             }
-            doc.code.push_back({r, {a, b}, {info, info_end}, s.substr(info, info_end - info), fenced});
+            doc.code.push_back({r,
+                                {a, b},
+                                {info, info_end},
+                                s.substr(info, info_end - info),
+                                fenced,
+                                static_cast<unsigned>(quotes[l - 1].size())});
             protect(r);
             style("code-block");
             return;

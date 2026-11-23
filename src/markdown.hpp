@@ -35,6 +35,7 @@ struct CodeBlock {
     Range range, body, language;
     std::string id;
     bool fenced;
+    unsigned quote_depth = 0;
 };
 struct Heading {
     int offset, level;

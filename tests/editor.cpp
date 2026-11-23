@@ -449,6 +449,11 @@ int main(int argc, char **argv) {
     editor.load("> 1. item", ".");
     editor.jump(9);
     assert(editor.enter() && editor.text() == "> 1. item\n> 2. ");
+    const std::string quoted_fence = "> > ~~~python\n> >     pass\n> > ~~~";
+    editor.load(quoted_fence, ".");
+    editor.jump(quoted_fence.find("pass") + 4);
+    assert(editor.enter());
+    assert(editor.text() == "> > ~~~python\n> >     pass\n> >     \n> > ~~~");
     editor.load("~~~PyThOn\npass\n~~~", ".");
     editor.jump(12);
     editor.refresh();

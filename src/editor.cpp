@@ -1287,13 +1287,19 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(
-        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))
             continue;
-        auto indentation = line.substr(0, line.find_first_not_of(" \t"));
+        size_t start = 0;
+        for (unsigned depth = 0; depth < code.quote_depth; ++depth) {
+            auto marker = line.find_first_not_of(" \t", start);
+            if (marker == line.npos || line[marker] != '>')
+                break;
+            start = marker + 1;
+        }
+        auto indentation = line.substr(0, line.find_first_not_of(" \t", start));
         if (indentation.empty())
             return false;
         replace({p, p}, "\n" + indentation);
