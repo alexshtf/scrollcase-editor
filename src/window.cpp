@@ -838,7 +838,8 @@ class Window {
         clear(files);
         if (root.empty())
             return;
-        gtk_label_set_text(GTK_LABEL(root_name), root.filename().c_str());
+        auto name = root.filename();
+        gtk_label_set_text(GTK_LABEL(root_name), name.empty() ? root.c_str() : name.c_str());
         gtk_widget_set_tooltip_text(root_label, root.c_str());
         branch(root, 0);
     }
