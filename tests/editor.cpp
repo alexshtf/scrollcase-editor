@@ -282,6 +282,10 @@ int main(int argc, char **argv) {
     auto normalized = format.decode(disk);
     assert(normalized == "# Title\ncafé\n" && format.encode(normalized, normalized) == disk);
     assert(format.decode("plain\n") == "plain\n" && format.encode("next\n", "plain\n") == "next\n");
+    auto adjacent = format.decode("a\rb\n");
+    auto separated = format.encode("a\n\n", adjacent);
+    assert(separated == "a\r\r\n");
+    assert(format.decode(separated) == "a\n\n");
     auto mixed = format.decode("a\r\nb\nc\rd\r\n");
     assert(format.encode(mixed, mixed) == "a\r\nb\nc\rd\r\n");
     auto edited_bytes = format.encode("a\nnew\nb\nc\nd\n", mixed);

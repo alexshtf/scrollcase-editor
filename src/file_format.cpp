@@ -72,7 +72,8 @@ std::string FileFormat::encode(const std::string &text, const std::string &basel
             else if (prefix)
                 ending = mixed[prefix - 1];
         }
-        if (ending != Ending::lf)
+        // A bare CR followed immediately by an LF would decode as one line break.
+        if (ending != Ending::lf || (!bytes.empty() && bytes.back() == '\r'))
             bytes += '\r';
         if (ending != Ending::cr)
             bytes += '\n';
