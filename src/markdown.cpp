@@ -277,10 +277,10 @@ struct Reader {
     }
     void math() {
         for (int i = 0; i < size; ++i) {
-            if (!inline_text[i] || protected_text[i] || escaped(i))
+            if (!inline_text[i] || protected_text[i])
                 continue;
             bool dollar = s[i] == '$', back = s.compare(i, 2, "\\[") == 0 || s.compare(i, 2, "\\(") == 0;
-            if (!dollar && !back)
+            if ((!dollar && !back) || escaped(i))
                 continue;
             bool block = s.compare(i, 2, "$$") == 0 || s.compare(i, 2, "\\[") == 0;
             int k = block || back ? 2 : 1;

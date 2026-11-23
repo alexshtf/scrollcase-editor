@@ -297,6 +297,7 @@ int main(int argc, char **argv) {
            bare_url.links[0].style == "https://example.org/$x$");
     auto headings = parse_markdown("# First $x$\n\n## Second $y$\n");
     assert(headings.headings.size() == 2 && headings.headings[1].title == "Second $y$");
+    assert(parse_markdown(std::string(8192, '\\') + " $x$").objects.size() == 1);
     auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
     assert(unmatched.objects.empty() && unmatched.code.size() == 1);
     if (argc < 2 || std::string(argv[1]) != "--gtk") {
