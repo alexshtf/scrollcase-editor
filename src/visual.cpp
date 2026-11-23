@@ -72,28 +72,37 @@ Visual paint_object(const Object &o, const std::string &folder, int width, bool 
             std::unique_ptr<tex::TeXRender> eq(tex::LaTeX::parse(
                 tex::utf82wide(input), width, display ? 21 : 17, 4, dark ? 0xffdedede : 0xff2b2928));
             int w = std::max(1, eq->getWidth()), h = std::max(1, eq->getHeight());
-            int reserve = number.empty() ? 0 : int(number.size()) * 10 + 18;
+            PangoLayout *tag_layout = nullptr;
+            int tag_width = 0, tag_height = 0;
+            if (!number.empty()) {
+                auto scratch = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
+                auto measure = cairo_create(scratch);
+                tag_layout = label(measure, number, 15, family);
+                pango_layout_get_pixel_size(tag_layout, &tag_width, &tag_height);
+                cairo_destroy(measure);
+                cairo_surface_destroy(scratch);
+            }
+            int reserve = tag_layout ? tag_width + 12 : 0;
             double scale = std::min(1.0, double(std::max(40, width - reserve * 2)) / w);
             int formula_width = std::ceil(w * scale) + 4;
             int image_width = number.empty() ? formula_width : width;
-            auto image = canvas(image_width, std::ceil(h * scale) + 4, pixel_density, [&](auto cr) {
+            int image_height = std::max(int(std::ceil(h * scale)), tag_height) + 4;
+            auto image = canvas(image_width, image_height, pixel_density, [&](auto cr) {
                 cairo_save(cr);
-                cairo_translate(cr, (image_width - formula_width) / 2., 0);
+                cairo_translate(cr, (image_width - formula_width) / 2.,
+                                (image_height - 4 - h * scale) / 2.);
                 cairo_scale(cr, scale, scale);
                 tex::Graphics2D_cairo graphics(
                     Cairo::RefPtr<Cairo::Context>(new Cairo::Context(cr, false)));
                 eq->draw(graphics, 2, 2);
                 cairo_restore(cr);
-                if (!number.empty()) {
-                    auto l = label(cr, number, 15, family);
-                    int tw, th;
-                    pango_layout_get_pixel_size(l, &tw, &th);
+                if (tag_layout) {
                     ink(cr, dark);
-                    cairo_move_to(cr, width - tw - 4, (h * scale - th) / 2.);
-                    pango_cairo_show_layout(cr, l);
-                    g_object_unref(l);
+                    cairo_move_to(cr, width - tag_width - 4, (image_height - tag_height) / 2.);
+                    pango_cairo_show_layout(cr, tag_layout);
                 }
             });
+            g_clear_object(&tag_layout);
             image.depth = std::round(eq->getDepth() * scale) + 2;
             return image;
         } catch (const std::exception &) {

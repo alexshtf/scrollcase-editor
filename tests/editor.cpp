@@ -132,6 +132,8 @@ static void check_math_layout() {
     high_dpi.value = "x^2";
     auto dense = paint_object(high_dpi, ".", 780, false, "Noto Serif", 3.5);
     assert(cairo_image_surface_get_width(dense.surface.get()) >= int(dense.width * 3.5));
+    auto short_equation = render(R"(.\tag{式 12})");
+    assert(short_equation.height >= 18 && short_equation.width == 780);
     // The right-leaning bold T needs at least as much room for its
     // superscript as the ordinary italic T in the bundled math font.
     assert(render(R"(\boldsymbol T^T)").width >= render("T^T").width);
