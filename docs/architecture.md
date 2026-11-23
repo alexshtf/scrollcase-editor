@@ -6,7 +6,8 @@ Open a file containing `café $x^2$`. Write mode can replace the equation on scr
 
 | Location | Responsibility |
 | --- | --- |
-| `src/main.cpp` | GTK application startup and the `Window` controller. Owns the editor, active path, saved text, disk revision, workspace tree, dialogs, search and window actions. |
+| `src/main.cpp` | GTK application startup, resources and theme CSS. |
+| `src/window.cpp` | The `Window` controller owns the editor, active path, saved text, disk revision, workspace tree, dialogs, search and window actions. |
 | `src/editor.hpp`, `src/editor.cpp` | Both editing views, shared undo, coordinate conversion, tag application, code highlighting, preview widgets and editing gestures. The `ManuscriptView` subclass paints continuous code panels and heading or quotation rules. |
 | `src/markdown.hpp`, `src/markdown.cpp` | `parse_markdown` converts a UTF-8 string to a `Document`. Its ranges describe formatting, syntax to conceal, links, headings, code and renderable objects. It can run without a GTK display. |
 | `src/visual.hpp`, `src/visual.cpp` | `paint_object` typesets TeX with MicroTeX, draws tables and markers with Cairo/Pango, and decodes local images into GDK textures. `Visual` carries logical size, the drawable and any baseline depth or table row heights. |
