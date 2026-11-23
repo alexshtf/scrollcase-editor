@@ -1,3 +1,4 @@
+#include "file_format.hpp"
 #include "filename_dialog.hpp"
 #include "ui_signal.hpp"
 #include "window.hpp"
@@ -40,7 +41,8 @@ class Window {
     std::set<fs::path> expanded;
     std::vector<std::pair<int, std::string>> outline_labels;
     std::string saved, etag;
-    bool bom = false, crlf = false, dialog = false, closing = false;
+    FileFormat format;
+    bool dialog = false, closing = false;
     std::map<std::string, Callback> commands;
     explicit Window(GtkApplication *app) : app(app) {
         window = GTK_WINDOW(gtk_application_window_new(app));
@@ -607,18 +609,7 @@ class Window {
     void set_document(const fs::path &name, std::string value) {
         path = name;
         etag.clear();
-        bom = value.compare(0, 3, "\xef\xbb\xbf") == 0;
-        if (bom)
-            value.erase(0, 3);
-        crlf = value.find("\r\n") != value.npos;
-        if (crlf) {
-            std::string normalized;
-            normalized.reserve(value.size());
-            for (size_t i = 0; i < value.size(); ++i)
-                if (value[i] != '\r' || i + 1 >= value.size() || value[i + 1] != '\n')
-                    normalized += value[i];
-            value.swap(normalized);
-        }
+        value = format.decode(std::move(value));
         saved = value;
         editor.load(value, (path.empty() ? root : path.parent_path()).string());
         tree();
@@ -660,15 +651,7 @@ class Window {
     }
     void save_to(const fs::path &dest, Callback done) {
         auto raw = editor.text();
-        std::string bytes = bom ? "\xef\xbb\xbf" : "";
-        if (crlf) {
-            for (char c : raw) {
-                if (c == '\n')
-                    bytes += '\r';
-                bytes += c;
-            }
-        } else
-            bytes += raw;
+        auto bytes = format.encode(raw);
         auto f = g_file_new_for_path(dest.c_str());
         char *tag = nullptr;
         GError *e = nullptr;

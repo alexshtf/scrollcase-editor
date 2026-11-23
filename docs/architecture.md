@@ -11,6 +11,7 @@ Open a file containing `café $x^2$`. Write mode can replace the equation on scr
 | `src/editor.hpp`, `src/editor.cpp` | Both editing views, shared undo, coordinate conversion, tag application, code highlighting, preview widgets and editing gestures. The `ManuscriptView` subclass paints continuous code panels and heading or quotation rules. |
 | `src/markdown.hpp`, `src/markdown.cpp` | `parse_markdown` converts a UTF-8 string to a `Document`. Its ranges describe formatting, syntax to conceal, links, headings, code and renderable objects. It can run without a GTK display. |
 | `src/visual.hpp`, `src/visual.cpp` | `paint_object` typesets TeX with MicroTeX, draws tables and markers with Cairo/Pango, and decodes local images into GDK textures. `Visual` carries logical size, the drawable and any baseline depth or table row heights. |
+| `src/file_format.*` | Translates disk bytes to normalized editor text and back while retaining the file convention. |
 | `src/filename_dialog.*` | Folder-scoped name entry and filename validation. The window performs the requested disk operation after the dialog accepts the name. |
 | `src/fonts.*` | Reads and writes font preferences under the user's configuration directory and applies them through the editor. |
 | `Makefile`, `patches/`, `data/` | Fetch and build pinned MicroTeX, apply the local layout patch to a build copy, install runtime fonts and the desktop entry. Change the patch for engine fixes. Generated sources live under `build/`. |

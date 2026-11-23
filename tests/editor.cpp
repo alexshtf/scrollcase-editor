@@ -1,4 +1,5 @@
 #include "../src/editor.hpp"
+#include "../src/file_format.hpp"
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
@@ -273,6 +274,11 @@ static void check_code_undo(Editor &editor) {
 // The preview inserts GTK child anchors among editable UTF-8 characters.
 // Exercise the source-offset mapping and history through public editing commands.
 int main(int argc, char **argv) {
+    FileFormat format;
+    std::string disk = "\xef\xbb\xbf# Title\r\ncafé\r\n";
+    auto normalized = format.decode(disk);
+    assert(normalized == "# Title\ncafé\n" && format.encode(normalized) == disk);
+    assert(format.decode("plain\n") == "plain\n" && format.encode("next\n") == "next\n");
     check_quote_parser();
     const std::string sample = "---\ntitle: '$not_math$'\n---\n\n# Résumé\n\n"
                                "α **bold** $$x_1$$ and `$not_math$`.\n\n"
