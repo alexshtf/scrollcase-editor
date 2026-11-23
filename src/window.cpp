@@ -1,5 +1,6 @@
 #include "file_format.hpp"
 #include "filename_dialog.hpp"
+#include "local_link.hpp"
 #include "ui_signal.hpp"
 #include "window.hpp"
 #include "editor.hpp"
@@ -276,32 +277,17 @@ class Window {
         editor.open_link = [this](const std::string &url) {
             if (url.empty())
                 return;
-            if (url.front() == '#') {
-                for (auto &h : editor.doc.headings) {
-                    std::string slug;
-                    for (unsigned char c : h.title)
-                        if (c == ' ')
-                            slug += '-';
-                        else if (g_ascii_isalnum(c) || c == '-' || c == '_' || c >= 128)
-                            slug += g_ascii_tolower(c);
-                    if (slug == url.substr(1)) {
-                        editor.jump(h.offset);
-                        break;
-                    }
-                }
-            } else if (g_str_has_prefix(url.c_str(), "https://") ||
-                       g_str_has_prefix(url.c_str(), "http://") ||
-                       g_str_has_prefix(url.c_str(), "mailto:")) {
+            if (g_str_has_prefix(url.c_str(), "https://") || g_str_has_prefix(url.c_str(), "http://") ||
+                g_str_has_prefix(url.c_str(), "mailto:")) {
                 auto launch = gtk_uri_launcher_new(url.c_str());
                 gtk_uri_launcher_launch(launch, window, nullptr, nullptr, nullptr);
                 g_object_unref(launch);
             } else if (!g_uri_peek_scheme(url.c_str())) {
-                char *decoded = g_uri_unescape_string(url.c_str(), nullptr);
-                if (decoded) {
-                    auto target = fs::path(editor.folder) / decoded;
-                    if (markdown_file(target))
-                        this->open(target);
-                    g_free(decoded);
+                if (auto link = local_link(url)) {
+                    if (link->path.empty())
+                        jump_to_heading(link->fragment);
+                    else if (markdown_file(link->path))
+                        this->open(fs::path(editor.folder) / link->path, link->fragment);
                 }
             }
         };
@@ -449,7 +435,15 @@ class Window {
             gtk_file_dialog_open(d, window, nullptr, cb, new Request{this, false, false});
         g_object_unref(d);
     }
-    void open(const fs::path &target) {
+    void jump_to_heading(const std::string &fragment) {
+        if (fragment.empty())
+            return;
+        editor.refresh();
+        int offset = heading_offset(editor.doc.headings, fragment);
+        if (offset >= 0)
+            editor.jump(offset);
+    }
+    void open(const fs::path &target, const std::string &fragment = {}) {
         std::error_code ec;
         auto absolute = fs::absolute(target, ec).lexically_normal();
         if (fs::is_directory(absolute, ec)) {
@@ -459,9 +453,15 @@ class Window {
             update();
             return;
         }
-        if (absolute == path)
+        if (absolute == path) {
+            jump_to_heading(fragment);
             return;
-        guard([this, absolute] { load_document(absolute); });
+        }
+        guard([this, absolute, fragment] {
+            load_document(absolute);
+            if (path == absolute)
+                jump_to_heading(fragment);
+        });
     }
     void new_file(const fs::path &dir) {
         if (dir.empty()) {

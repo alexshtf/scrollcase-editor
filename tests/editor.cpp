@@ -1,4 +1,5 @@
 #include "../src/editor.hpp"
+#include "../src/local_link.hpp"
 #include "../src/filename_dialog.hpp"
 #include "../src/file_format.hpp"
 #include <algorithm>
@@ -342,6 +343,13 @@ int main(int argc, char **argv) {
     assert(dated_filename("2024-02-29-note.md"));
     assert(!dated_filename("2025-02-29-note.md"));
     assert(!dated_filename("2abc-xx-xx-note.md"));
+    auto link = local_link("hello%23world.md?q=1#r%C3%A9sum%C3%A9");
+    assert(link && link->path == "hello#world.md" && link->fragment == "résumé");
+    assert(!local_link("bad%ZZ.md"));
+    auto sections = parse_markdown("# Résumé\n\n# Résumé\n\n# Résumé 1\n");
+    assert(heading_offset(sections.headings, "résumé") == 0);
+    assert(heading_offset(sections.headings, "résumé-1") == sections.headings[1].offset);
+    assert(heading_offset(sections.headings, "missing") == -1);
     auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
     assert(unmatched.objects.empty() && unmatched.code.size() == 1);
     if (argc < 2 || std::string(argv[1]) != "--gtk") {
