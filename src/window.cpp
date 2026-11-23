@@ -1,3 +1,4 @@
+#include "ui_signal.hpp"
 #include "window.hpp"
 #include "editor.hpp"
 #include "fonts.hpp"
@@ -10,13 +11,6 @@
 #include <memory>
 
 namespace fs = std::filesystem;
-using Callback = std::function<void()>;
-static void run_once(GtkWidget *object, const char *signal, Callback fn) {
-    g_signal_connect_data(
-        object, signal, G_CALLBACK(+[](GtkWidget *, gpointer p) { (*static_cast<Callback *>(p))(); }),
-        new Callback(std::move(fn)), +[](gpointer p, GClosure *) { delete static_cast<Callback *>(p); },
-        G_CONNECT_DEFAULT);
-}
 static GtkWidget *icon(const char *name, const char *tip) {
     auto w = gtk_button_new_from_icon_name(name);
     gtk_widget_set_tooltip_text(w, tip);
@@ -79,10 +73,10 @@ class Window {
         gtk_header_bar_pack_start(bar, brand);
         auto side = icon("sidebar-show-symbolic", "Toggle sidebar (F9)");
         gtk_header_bar_pack_start(bar, side);
-        run_once(side, "clicked", [this] { toggle_sidebar(); });
+        on_signal(side, "clicked", [this] { toggle_sidebar(); });
         auto open = icon("document-open-symbolic", "Open Markdown file (Ctrl+O)");
         gtk_header_bar_pack_start(bar, open);
-        run_once(open, "clicked", [this] { choose(false); });
+        on_signal(open, "clicked", [this] { choose(false); });
         auto menu = gtk_menu_button_new();
         gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu), "open-menu-symbolic");
         gtk_header_bar_pack_end(bar, menu);
@@ -98,13 +92,13 @@ class Window {
         gtk_box_append(GTK_BOX(modes), mode);
         gtk_widget_set_valign(modes, GTK_ALIGN_CENTER);
         gtk_header_bar_pack_end(bar, modes);
-        run_once(mode, "toggled", [this] {
+        on_signal(mode, "toggled", [this] {
             if (editor.source != bool(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(mode))))
                 editor.toggle();
         });
         auto save = icon("document-save-symbolic", "Save (Ctrl+S)");
         gtk_header_bar_pack_end(bar, save);
-        run_once(save, "clicked", [this] { write(false); });
+        on_signal(save, "clicked", [this] { write(false); });
         auto paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
         gtk_window_set_child(window, paned);
         sidebar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -127,7 +121,7 @@ class Window {
         gtk_button_set_child(GTK_BUTTON(root_label), folder_line);
         gtk_widget_set_tooltip_text(root_label, "Choose workspace folder");
         gtk_box_append(GTK_BOX(sidebar), root_label);
-        run_once(root_label, "clicked", [this] { choose(true); });
+        on_signal(root_label, "clicked", [this] { choose(true); });
         auto stack = gtk_stack_new();
         auto switcher = gtk_stack_switcher_new();
         gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(switcher), GTK_STACK(stack));
@@ -152,7 +146,7 @@ class Window {
         gtk_widget_add_css_class(add, "flat");
         gtk_widget_add_css_class(add, "new-file");
         gtk_widget_set_tooltip_text(add, "Create a file in the workspace folder");
-        run_once(add, "clicked", [this] { new_file(root); });
+        on_signal(add, "clicked", [this] { new_file(root); });
         gtk_box_append(GTK_BOX(file_panel), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
         gtk_box_append(GTK_BOX(file_panel), add);
         auto file_actions = g_simple_action_group_new();
@@ -195,13 +189,13 @@ class Window {
         gtk_source_search_settings_set_wrap_around(search_settings, true);
         search_context = gtk_source_search_context_new(editor.buffer, search_settings);
         source_search = gtk_source_search_context_new(editor.source_buffer(), search_settings);
-        run_once(searchentry, "search-changed", [this] {
+        on_signal(searchentry, "search-changed", [this] {
             gtk_source_search_settings_set_search_text(search_settings,
                                                        gtk_editable_get_text(GTK_EDITABLE(searchentry)));
         });
-        run_once(searchentry, "activate", [this] { find(true); });
-        run_once(prev, "clicked", [this] { find(false); });
-        run_once(next, "clicked", [this] { find(true); });
+        on_signal(searchentry, "activate", [this] { find(true); });
+        on_signal(prev, "clicked", [this] { find(false); });
+        on_signal(next, "clicked", [this] { find(true); });
         auto status = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
         gtk_widget_add_css_class(status, "statusbar");
         gtk_box_append(GTK_BOX(status), editor.languages);
@@ -488,8 +482,8 @@ class Window {
         gtk_label_set_xalign(GTK_LABEL(message), 0);
         gtk_widget_set_visible(message, false);
         gtk_box_append(GTK_BOX(box), message);
-        run_once(cancel, "clicked", [prompt] { gtk_window_destroy(prompt); });
-        run_once(create, "clicked", [this, prompt, entry, message, dir] {
+        on_signal(cancel, "clicked", [prompt] { gtk_window_destroy(prompt); });
+        on_signal(create, "clicked", [this, prompt, entry, message, dir] {
             fs::path name(gtk_editable_get_text(GTK_EDITABLE(entry)));
             auto invalid = [&](const char *why) {
                 gtk_label_set_text(GTK_LABEL(message), why);
@@ -507,9 +501,8 @@ class Window {
             if (g_file_test(target.c_str(), G_FILE_TEST_EXISTS) ||
                 g_file_test(target.c_str(), G_FILE_TEST_IS_SYMLINK))
                 return invalid("A file or folder with that name already exists.");
-            auto self = this;
             gtk_window_destroy(prompt);
-            self->guard([self, target] { self->create_file(target); });
+            guard([this, target] { create_file(target); });
         });
         auto esc = gtk_shortcut_controller_new();
         gtk_shortcut_controller_add_shortcut(
@@ -861,11 +854,7 @@ class Window {
                 },
                 nullptr, nullptr);
         }
-        // Navigation can destroy this very button while its callback runs.
-        run_once(button, "clicked", [fn = std::move(fn)] {
-            auto keep = fn;
-            keep();
-        });
+        on_signal(button, "clicked", std::move(fn));
     }
     void branch(const fs::path &dir, int depth) {
         std::error_code ec;
