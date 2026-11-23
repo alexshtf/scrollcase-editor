@@ -380,6 +380,12 @@ int main(int argc, char **argv) {
     editor.load("- item", ".");
     editor.jump(2);
     assert(editor.enter() && editor.text() == "- \n- item");
+    editor.load("009) item", ".");
+    editor.jump(9);
+    assert(editor.enter() && editor.text() == "009) item\n010) ");
+    editor.load("999999999. end", ".");
+    editor.jump(14);
+    assert(editor.enter() && editor.text() == "999999999. end\n999999999. ");
     editor.load("- [x] one", ".");
     editor.refresh();
     editor.jump(9);

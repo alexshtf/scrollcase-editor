@@ -1276,8 +1276,14 @@ bool Editor::enter() {
         return true;
     }
     auto marker = m[2].str();
-    if (g_ascii_isdigit(marker[0]))
-        marker = std::to_string(std::stol(marker) + 1) + marker.back();
+    if (g_ascii_isdigit(marker[0])) {
+        auto next = std::to_string(std::stol(marker) + 1);
+        if (next.size() <= 9) {
+            if (next.size() + 1 < marker.size())
+                next.insert(0, marker.size() - next.size() - 1, '0');
+            marker = next + marker.back();
+        }
+    }
     replace({p, p}, "\n" + m[1].str() + marker + m[3].str() + (m[4].matched ? "[ ] " : ""));
     return true;
 }
