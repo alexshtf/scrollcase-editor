@@ -139,6 +139,8 @@ Editor::Editor() {
     for (auto id : {"code-block", "front"})
         gtk_text_buffer_create_tag(b, id, "family", "monospace", "scale", .86, "indent", 10,
                                    "pixels-above-lines", 4, nullptr);
+    gtk_text_buffer_create_tag(b, "inline-formula-source", "family", "monospace", "background", bg, "scale",
+                               .94, nullptr);
     gtk_text_buffer_create_tag(b, "formula-source", "family", "monospace", "paragraph-background", bg,
                                "scale", .88, nullptr);
     double scales[] = {1.95, 1.58, 1.32, 1.16, 1.08, 1.};
@@ -296,7 +298,7 @@ void Editor::set_location(const std::string &base, const std::string &root) {
 void Editor::set_fonts(std::string prose, std::string code) {
     prose_family = std::move(prose);
     code_family = std::move(code);
-    for (auto name : {"code-block", "inline-code", "front", "formula-source"})
+    for (auto name : {"code-block", "inline-code", "front", "formula-source", "inline-formula-source"})
         g_object_set(named(name), "family", code_family.c_str(), nullptr);
     set_zoom(zoom);
 }
@@ -668,6 +670,7 @@ void Editor::refresh() {
     else {
         gtk_text_buffer_remove_tag(tb, named("conceal"), &first, &last);
         gtk_text_buffer_remove_tag(tb, named("formula-source"), &first, &last);
+        gtk_text_buffer_remove_tag(tb, named("inline-formula-source"), &first, &last);
         gtk_text_buffer_remove_tag(tb, named("fence-margin"), &first, &last);
     }
     gtk_widget_set_visible(languages, active_code >= 0);
@@ -699,7 +702,7 @@ void Editor::refresh() {
         bool editing = o.range.contains(pos);
         bool math = o.kind == Kind::DisplayMath || o.kind == Kind::InlineMath;
         if (editing && math) {
-            apply(named(o.kind == Kind::DisplayMath ? "formula-source" : "inline-code"), o.range);
+            apply(named(o.kind == Kind::DisplayMath ? "formula-source" : "inline-formula-source"), o.range);
         }
         bool below = editing && o.kind == Kind::DisplayMath;
         int available = std::max(1, column - (o.quoted ? 14 : 0));
@@ -1263,8 +1266,7 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(
-        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))
