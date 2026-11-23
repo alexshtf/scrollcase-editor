@@ -402,12 +402,13 @@ struct Reader {
             for (auto &line : quotes)
                 line.clear();
             walk();
-            for (auto &h : doc.headings)
-                for (auto &old : titles)
-                    if (h.offset == old.offset) {
-                        h.title = old.title;
-                        break;
-                    }
+            auto old = titles.begin();
+            for (auto &heading : doc.headings) {
+                while (old != titles.end() && old->offset < heading.offset)
+                    ++old;
+                if (old != titles.end() && old->offset == heading.offset)
+                    heading.title = std::move(old->title);
+            }
             for (auto &o : formulas)
                 doc.objects.push_back(std::move(o));
         }
