@@ -134,6 +134,20 @@ static void check_math_layout() {
     assert(cairo_image_surface_get_width(dense.surface.get()) >= int(dense.width * 3.5));
     auto short_equation = render(R"(.\tag{式 12})");
     assert(short_equation.height >= 18 && short_equation.width == 780);
+    auto colored = render(R"({\color{blue}X} + {\color{red}Y})");
+    auto surf = colored.surface.get();
+    cairo_surface_flush(surf);
+    bool blue = false, red = false;
+    for (int y = 0; y < cairo_image_surface_get_height(surf); ++y) {
+        auto pixels = reinterpret_cast<const guint32 *>(cairo_image_surface_get_data(surf) +
+                                                        y * cairo_image_surface_get_stride(surf));
+        for (int x = 0; x < cairo_image_surface_get_width(surf); ++x) {
+            int r = (pixels[x] >> 16) & 255, b = pixels[x] & 255;
+            blue |= b > r + 80;
+            red |= r > b + 80;
+        }
+    }
+    assert(blue && red);
     // The right-leaning bold T needs at least as much room for its
     // superscript as the ordinary italic T in the bundled math font.
     assert(render(R"(\boldsymbol T^T)").width >= render("T^T").width);

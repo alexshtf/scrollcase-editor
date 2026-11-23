@@ -58,3 +58,18 @@
      }
      if (delta > PREC && _sub == nullptr) {
        hor->add(sptrOf<StrutBox>(delta, 0.f, 0.f, 0.f));
+--- a/src/core/macro_impl.h
++++ b/src/core/macro_impl.h
+@@ -72,8 +72,4 @@
+-  // We do not care the \color command in non-array mode, since we did pass a color as a parameter
+-  // when parsing a LaTeX string, it is useless to specify a global foreground color again, but in
+-  // array mode, the \color command is useful to specify the foreground color of the columns.
+-  if (tp.isArrayMode()) {
+-    color c = ColorAtom::getColor(wide2utf8(args[1]));
+-    return sptrOf<CellForegroundAtom>(c);
+-  }
+-  return nullptr;
++  color c = ColorAtom::getColor(wide2utf8(args[1]));
++  if (tp.isArrayMode()) return sptrOf<CellForegroundAtom>(c);
++  auto body = Formula(tp, tp.getOverArgument(), "", false, tp.isMathMode())._root;
++  return body == nullptr ? nullptr : sptrOf<ColorAtom>(body, TRANSPARENT, c);
