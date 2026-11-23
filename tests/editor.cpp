@@ -392,6 +392,11 @@ int main(int argc, char **argv) {
     editor.load("> 1. item", ".");
     editor.jump(9);
     assert(editor.enter() && editor.text() == "> 1. item\n> 2. ");
+    editor.load("~~~PyThOn\npass\n~~~", ".");
+    editor.jump(12);
+    editor.refresh();
+    assert(std::string(gtk_string_object_get_string(GTK_STRING_OBJECT(
+               gtk_drop_down_get_selected_item(GTK_DROP_DOWN(editor.languages))))) == "Python");
     editor.load("- [x] one", ".");
     editor.refresh();
     editor.jump(9);

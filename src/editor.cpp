@@ -47,6 +47,7 @@ static void manuscript_view_class_init(ManuscriptViewClass *cls) {
 }
 static void manuscript_view_init(ManuscriptView *) {}
 static GtkSourceLanguage *language(std::string id) {
+    std::transform(id.begin(), id.end(), id.begin(), g_ascii_tolower);
     static const std::map<std::string, std::string> aliases = {
         {"py", "python3"},    {"python", "python3"}, {"python2", "python"}, {"js", "js"},
         {"javascript", "js"}, {"ts", "typescript"},  {"sh", "sh"},          {"bash", "sh"},
@@ -1213,7 +1214,8 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(
+        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))
