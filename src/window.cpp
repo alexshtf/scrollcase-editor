@@ -547,6 +547,15 @@ class Window {
         else
             tree();
     }
+    void reveal(const fs::path &file) {
+        auto relative = file.lexically_relative(root);
+        if (root.empty() || relative.empty() || *relative.begin() == "..") {
+            root = file.parent_path();
+            expanded.clear();
+        }
+        for (auto dir = file.parent_path(); dir != root && dir.has_relative_path(); dir = dir.parent_path())
+            expanded.insert(dir);
+    }
     void load_document(const fs::path &absolute) {
         std::error_code ec;
         if (!fs::is_regular_file(absolute, ec)) {
@@ -573,12 +582,7 @@ class Window {
         }
         std::string value(bytes, n);
         g_free(bytes);
-        if (root.empty() || absolute.lexically_relative(root).empty() ||
-            *absolute.lexically_relative(root).begin() == "..")
-            root = absolute.parent_path();
-        for (auto dir = absolute.parent_path(); dir != root && !dir.empty() && dir != dir.root_path();
-             dir = dir.parent_path())
-            expanded.insert(dir);
+        reveal(absolute);
         set_document(absolute, value);
         etag = tag ? tag : "";
         g_free(tag);
@@ -665,8 +669,7 @@ class Window {
         path = dest;
         saved = raw;
         gtk_text_buffer_set_modified(GTK_TEXT_BUFFER(editor.source_buffer()), false);
-        if (root.empty())
-            root = path.parent_path();
+        reveal(path);
         editor.folder = path.parent_path().string();
         tree();
         update();
