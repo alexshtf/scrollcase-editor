@@ -31,8 +31,9 @@ struct Reader {
     Document doc;
     std::vector<bool> protected_text;
     std::vector<bool> math_text;
+    std::vector<bool> inline_text;
     explicit Reader(const std::string &src)
-        : s(src), size(src.size()), protected_text(size), math_text(size) {
+        : s(src), size(src.size()), protected_text(size), math_text(size), inline_text(size) {
         for (int i = 0; i < size; ++i)
             if (s[i] == '\n')
                 lines.push_back(i + 1);
@@ -72,6 +73,8 @@ struct Reader {
         auto style = [&](std::string id) { doc.spans.push_back({r, std::move(id)}); };
         if (r.a < r.b && protected_text[r.a] && t != CMARK_NODE_DOCUMENT)
             return;
+        if ((t == CMARK_NODE_PARAGRAPH || t == CMARK_NODE_HEADING) && r.a < r.b)
+            std::fill(inline_text.begin() + r.a, inline_text.begin() + r.b, true);
         if (t == CMARK_NODE_HEADING) {
             int level = cmark_node_get_heading_level(n);
             style("h" + std::to_string(level));
@@ -169,6 +172,7 @@ struct Reader {
             doc.links.push_back({r, cmark_node_get_url(n)});
             hide(r.a, range(first).a, r);
             hide(range(cmark_node_last_child(n)).b, r.b, r);
+            protect({range(cmark_node_last_child(n)).b, r.b});
         } else if (t == CMARK_NODE_IMAGE) {
             object(r, Kind::Picture, cmark_node_get_url(n));
             protect(r);
@@ -257,7 +261,7 @@ struct Reader {
     }
     void math() {
         for (int i = 0; i < size; ++i) {
-            if (protected_text[i] || escaped(i))
+            if (!inline_text[i] || protected_text[i] || escaped(i))
                 continue;
             bool dollar = s[i] == '$', back = s.compare(i, 2, "\\[") == 0 || s.compare(i, 2, "\\(") == 0;
             if (!dollar && !back)

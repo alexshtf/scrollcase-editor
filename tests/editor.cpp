@@ -279,6 +279,10 @@ int main(int argc, char **argv) {
             assert(sample.substr(cell.a, cell.b - cell.a) == "y");
         }
     }
+    auto destinations = parse_markdown("[link $x$](path/$keep$) and [ref][r].\n\n[r]: /$also_keep$\n");
+    assert(destinations.objects.size() == 1 && destinations.objects.front().value == "x");
+    assert(destinations.links.size() == 2 && destinations.links[0].style == "path/$keep$" &&
+           destinations.links[1].style == "/$also_keep$");
     auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
     assert(unmatched.objects.empty() && unmatched.code.size() == 1);
     if (argc < 2 || std::string(argv[1]) != "--gtk") {
