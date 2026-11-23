@@ -773,6 +773,18 @@ class Window {
                              }),
                              menu);
             gtk_widget_add_controller(button, GTK_EVENT_CONTROLLER(click));
+            auto keys = gtk_event_controller_key_new();
+            g_signal_connect(keys, "key-pressed",
+                             G_CALLBACK(+[](GtkEventControllerKey *, guint key, guint, GdkModifierType mods,
+                                            gpointer p) -> gboolean {
+                                 if (key != GDK_KEY_Menu &&
+                                     !(key == GDK_KEY_F10 && (mods & GDK_SHIFT_MASK)))
+                                     return false;
+                                 gtk_menu_button_popup(GTK_MENU_BUTTON(p));
+                                 return true;
+                             }),
+                             menu);
+            gtk_widget_add_controller(button, keys);
         } else
             gtk_list_box_append(GTK_LIST_BOX(list), button);
         if (selected) {
