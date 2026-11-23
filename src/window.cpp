@@ -28,7 +28,7 @@ static GtkWidget *scroll(GtkWidget *child) {
     gtk_widget_set_vexpand(sw, true);
     return sw;
 }
-class Window {
+class Window : public std::enable_shared_from_this<Window> {
   public:
     GtkApplication *app;
     GtkWindow *window;
@@ -364,7 +364,7 @@ class Window {
         gtk_alert_dialog_set_cancel_button(d, 0);
         gtk_alert_dialog_set_default_button(d, 2);
         struct Pending {
-            Window *w;
+            std::weak_ptr<Window> owner;
             Callback next;
         };
         gtk_alert_dialog_choose(
@@ -372,13 +372,16 @@ class Window {
             +[](GObject *obj, GAsyncResult *res, gpointer data) {
                 std::unique_ptr<Pending> p(static_cast<Pending *>(data));
                 int choice = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(obj), res, nullptr);
-                p->w->dialog = false;
+                auto w = p->owner.lock();
+                if (!w)
+                    return;
+                w->dialog = false;
                 if (choice == 1)
                     p->next();
                 if (choice == 2)
-                    p->w->write(false, std::move(p->next));
+                    w->write(false, std::move(p->next));
             },
-            new Pending{this, std::move(next)});
+            new Pending{weak_from_this(), std::move(next)});
         g_object_unref(d);
     }
     void choose(bool folder, bool for_new_file = false) {
@@ -409,11 +412,14 @@ class Window {
             g_object_unref(base);
         }
         struct Request {
-            Window *w;
+            std::weak_ptr<Window> owner;
             bool folder, for_new_file;
         };
         auto cb = +[](GObject *obj, GAsyncResult *res, gpointer data) {
             std::unique_ptr<Request> rq(static_cast<Request *>(data));
+            auto w = rq->owner.lock();
+            if (!w)
+                return;
             auto file = rq->folder
                             ? gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(obj), res, nullptr)
                             : gtk_file_dialog_open_finish(GTK_FILE_DIALOG(obj), res, nullptr);
@@ -423,16 +429,17 @@ class Window {
             g_object_unref(file);
             if (path) {
                 if (rq->for_new_file)
-                    rq->w->new_file(path);
+                    w->new_file(path);
                 else
-                    rq->w->open(path);
+                    w->open(path);
                 g_free(path);
             }
         };
         if (folder)
-            gtk_file_dialog_select_folder(d, window, nullptr, cb, new Request{this, true, for_new_file});
+            gtk_file_dialog_select_folder(d, window, nullptr, cb,
+                                          new Request{weak_from_this(), true, for_new_file});
         else
-            gtk_file_dialog_open(d, window, nullptr, cb, new Request{this, false, false});
+            gtk_file_dialog_open(d, window, nullptr, cb, new Request{weak_from_this(), false, false});
         g_object_unref(d);
     }
     void jump_to_heading(const std::string &fragment) {
@@ -515,7 +522,7 @@ class Window {
         gtk_alert_dialog_set_default_button(d, 0);
         dialog = true;
         struct Request {
-            Window *self;
+            std::weak_ptr<Window> owner;
             fs::path target;
             bool permanent;
         };
@@ -523,7 +530,9 @@ class Window {
             d, window, nullptr,
             +[](GObject *o, GAsyncResult *res, gpointer data) {
                 std::unique_ptr<Request> request(static_cast<Request *>(data));
-                auto self = request->self;
+                auto self = request->owner.lock();
+                if (!self)
+                    return;
                 auto target = request->target;
                 self->dialog = false;
                 int choice = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(o), res, nullptr);
@@ -535,7 +544,7 @@ class Window {
                 else if (choice == 2 && target == self->path)
                     self->save_to(target, move);
             },
-            new Request{this, target, permanent});
+            new Request{weak_from_this(), target, permanent});
         g_object_unref(d);
     }
     void remove_file(const fs::path &target, bool permanent) {
@@ -634,24 +643,27 @@ class Window {
             g_object_unref(f);
         }
         struct Save {
-            Window *w;
+            std::weak_ptr<Window> owner;
             Callback done;
         };
         gtk_file_dialog_save(
             d, window, nullptr,
             +[](GObject *o, GAsyncResult *r, gpointer p) {
                 std::unique_ptr<Save> s(static_cast<Save *>(p));
+                auto w = s->owner.lock();
+                if (!w)
+                    return;
                 auto f = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(o), r, nullptr);
                 if (!f)
                     return;
                 auto dest = g_file_get_path(f);
                 g_object_unref(f);
                 if (dest) {
-                    s->w->save_to(dest, std::move(s->done));
+                    w->save_to(dest, std::move(s->done));
                     g_free(dest);
                 }
             },
-            new Save{this, std::move(done)});
+            new Save{weak_from_this(), std::move(done)});
         g_object_unref(d);
     }
     void save_to(const fs::path &dest, Callback done) {
@@ -912,14 +924,20 @@ class Window {
     }
 };
 static Window *current(GtkApplication *app) {
-    auto w = static_cast<Window *>(g_object_get_data(G_OBJECT(app), "editor-window"));
-    if (!w) {
-        w = new Window(app);
-        g_object_set_data_full(
-            G_OBJECT(app), "editor-window", w, +[](gpointer p) { delete static_cast<Window *>(p); });
+    using Owner = std::shared_ptr<Window>;
+    for (auto item = gtk_application_get_windows(app); item; item = item->next) {
+        auto owner = static_cast<Owner *>(g_object_get_data(G_OBJECT(item->data), "editor-window"));
+        if (owner) {
+            gtk_window_present((*owner)->window);
+            return owner->get();
+        }
     }
+    auto w = std::make_shared<Window>(app);
+    g_object_set_data_full(
+        G_OBJECT(w->window), "editor-window", new Owner(w),
+        +[](gpointer p) { delete static_cast<Owner *>(p); });
     gtk_window_present(w->window);
-    return w;
+    return w.get();
 }
 void connect_editor_window(GtkApplication *app) {
     g_signal_connect(app, "activate", G_CALLBACK(+[](GtkApplication *a, gpointer) { current(a); }),

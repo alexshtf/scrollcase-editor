@@ -1,4 +1,5 @@
 #include "../src/editor.hpp"
+#include "../src/window.hpp"
 #include "../src/local_link.hpp"
 #include "../src/filename_dialog.hpp"
 #include "../src/file_format.hpp"
@@ -573,5 +574,17 @@ int main(int argc, char **argv) {
     render_frames(60);
     assert(font_at(editor.active_view()).find("Liberation Mono") != std::string::npos);
     gtk_window_destroy(GTK_WINDOW(win));
+    auto app = gtk_application_new("io.github.folio.WindowRegression", G_APPLICATION_NON_UNIQUE);
+    connect_editor_window(app);
+    assert(g_application_register(G_APPLICATION(app), nullptr, nullptr));
+    for (int i = 0; i < 2; ++i) {
+        g_application_activate(G_APPLICATION(app));
+        auto current = gtk_application_get_active_window(app);
+        assert(GTK_IS_APPLICATION_WINDOW(current));
+        gtk_window_destroy(current);
+        render_frames(30);
+        assert(!gtk_application_get_windows(app));
+    }
+    g_object_unref(app);
     std::cout << "GTK editing checks passed\n";
 }
