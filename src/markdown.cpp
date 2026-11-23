@@ -314,10 +314,14 @@ struct Reader {
     }
     Document run() {
         std::string shadow = s;
-        if (s.substr(0, end(1)) == "---") {
+        auto delimiter = [&](int row, std::string_view marker) {
+            std::string_view line(s.data() + start(row), end(row) - start(row));
+            return line.substr(0, marker.size()) == marker &&
+                   line.find_first_not_of(" \t", marker.size()) == line.npos;
+        };
+        if (delimiter(1, "---")) {
             for (int l = 2; l <= int(lines.size()); ++l) {
-                auto line = s.substr(start(l), end(l) - start(l));
-                if (line != "---" && line != "...")
+                if (!delimiter(l, "---") && !delimiter(l, "..."))
                     continue;
                 Range r{0, end(l)};
                 protect(r);
