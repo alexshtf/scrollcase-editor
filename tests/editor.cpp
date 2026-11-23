@@ -292,6 +292,9 @@ int main(int argc, char **argv) {
            numbered_task.objects[0].range.a == 4 && numbered_task.objects[0].value == "x");
     auto padded_code = parse_markdown("`` `x` ``");
     assert(padded_code.syntax.size() == 4 && parse_markdown("`   `").syntax.size() == 2);
+    auto bare_url = parse_markdown("<https://example.org/$x$> $y$");
+    assert(bare_url.objects.size() == 1 && bare_url.objects[0].value == "y" &&
+           bare_url.links[0].style == "https://example.org/$x$");
     auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
     assert(unmatched.objects.empty() && unmatched.code.size() == 1);
     if (argc < 2 || std::string(argv[1]) != "--gtk") {

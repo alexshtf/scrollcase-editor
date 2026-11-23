@@ -185,6 +185,10 @@ struct Reader {
             hide(r.a, range(first).a, r);
             hide(range(cmark_node_last_child(n)).b, r.b, r);
             protect({range(cmark_node_last_child(n)).b, r.b});
+            // An autolink displays its address. Only a Markdown link label
+            // can contain authored math.
+            if (r.a < size && s[r.a] != '[')
+                protect(r);
         } else if (t == CMARK_NODE_IMAGE) {
             object(r, Kind::Picture, cmark_node_get_url(n));
             protect(r);
