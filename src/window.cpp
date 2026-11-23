@@ -651,7 +651,7 @@ class Window {
     }
     void save_to(const fs::path &dest, Callback done) {
         auto raw = editor.text();
-        auto bytes = format.encode(raw);
+        auto bytes = format.encode(raw, saved);
         auto f = g_file_new_for_path(dest.c_str());
         char *tag = nullptr;
         GError *e = nullptr;
@@ -667,6 +667,7 @@ class Window {
         etag = tag ? tag : "";
         g_free(tag);
         path = dest;
+        format.saved(bytes);
         saved = raw;
         gtk_text_buffer_set_modified(GTK_TEXT_BUFFER(editor.source_buffer()), false);
         reveal(path);

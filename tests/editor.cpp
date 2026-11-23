@@ -277,8 +277,16 @@ int main(int argc, char **argv) {
     FileFormat format;
     std::string disk = "\xef\xbb\xbf# Title\r\ncafé\r\n";
     auto normalized = format.decode(disk);
-    assert(normalized == "# Title\ncafé\n" && format.encode(normalized) == disk);
-    assert(format.decode("plain\n") == "plain\n" && format.encode("next\n") == "next\n");
+    assert(normalized == "# Title\ncafé\n" && format.encode(normalized, normalized) == disk);
+    assert(format.decode("plain\n") == "plain\n" && format.encode("next\n", "plain\n") == "next\n");
+    auto mixed = format.decode("a\r\nb\nc\rd\r\n");
+    assert(format.encode(mixed, mixed) == "a\r\nb\nc\rd\r\n");
+    auto edited_bytes = format.encode("a\nnew\nb\nc\nd\n", mixed);
+    assert(edited_bytes == "a\r\nnew\r\nb\nc\rd\r\n");
+    format.saved(edited_bytes);
+    assert(format.encode("a\nnew\nb\nc\nd\n", "a\nnew\nb\nc\nd\n") == edited_bytes);
+    assert(format.decode("legacy\rtext\r") == "legacy\ntext\n");
+    assert(format.encode("next\n", "legacy\ntext\n") == "next\r");
     check_quote_parser();
     const std::string sample = "---\ntitle: '$not_math$'\n---\n\n# Résumé\n\n"
                                "α **bold** $$x_1$$ and `$not_math$`.\n\n"
