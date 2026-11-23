@@ -1271,7 +1271,7 @@ bool Editor::enter() {
         replace({p, p}, "\n\n");
         return true;
     }
-    if (m[5].str().empty()) {
+    if (m[5].str().empty() && gtk_text_iter_ends_line(&it)) {
         replace({a, p}, "");
         return true;
     }

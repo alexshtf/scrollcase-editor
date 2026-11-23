@@ -377,6 +377,9 @@ int main(int argc, char **argv) {
     editor.load("$$\nx\n$$", ".");
     editor.jump(2);
     assert(!editor.enter());
+    editor.load("- item", ".");
+    editor.jump(2);
+    assert(editor.enter() && editor.text() == "- \n- item");
     editor.load("- [x] one", ".");
     editor.refresh();
     editor.jump(9);
