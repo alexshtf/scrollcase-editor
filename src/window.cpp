@@ -670,7 +670,6 @@ class Window {
         saved = raw;
         gtk_text_buffer_set_modified(GTK_TEXT_BUFFER(editor.source_buffer()), false);
         reveal(path);
-        editor.folder = path.parent_path().string();
         tree();
         update();
         if (done)
@@ -835,7 +834,7 @@ class Window {
         }
     }
     void tree() {
-        editor.workspace = root.string();
+        editor.set_location(path.empty() ? root.string() : path.parent_path().string(), root.string());
         clear(files);
         if (root.empty())
             return;
