@@ -711,8 +711,9 @@ void Editor::refresh() {
         std::string key = std::to_string(int(o.kind)) + "/" + std::to_string(render_width) + "/" +
                           std::to_string(zoom) + "/" + prose_family + " " +
                           contents.substr(o.range.a, o.range.b - o.range.a);
+        key += "/" + std::to_string(monitor_scale);
         if (o.kind == Kind::Picture)
-            key += "/" + std::to_string(monitor_scale) + "/" + folder + "/" + workspace;
+            key += "/" + folder + "/" + workspace;
         if (editing && !below) {
             if (auto cached = pictures.find(key); cached != pictures.end())
                 used.emplace(key, cached->second);
@@ -1242,7 +1243,8 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(
+        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))

@@ -15,11 +15,18 @@ void init_math(const std::string &resources) {
     tex::LaTeX::init(resources);
 }
 namespace {
-Visual canvas(int w, int h, const std::function<void(cairo_t *)> &draw) {
+Visual canvas(int w, int h, double density, const std::function<void(cairo_t *)> &draw) {
     if (w < 1 || h < 1 || w > 4096 || h > 8192 || (long)w * h > 5000000)
         return {};
-    auto surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w * 2, h * 2);
-    cairo_surface_set_device_scale(surf, 2, 2);
+    density = std::clamp(density, 2., std::sqrt(20000000. / (double(w) * h)));
+    int pixels_w = std::max(1, int(std::floor(w * density)));
+    int pixels_h = std::max(1, int(std::floor(h * density)));
+    auto surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pixels_w, pixels_h);
+    if (cairo_surface_status(surf) != CAIRO_STATUS_SUCCESS) {
+        cairo_surface_destroy(surf);
+        return {};
+    }
+    cairo_surface_set_device_scale(surf, double(pixels_w) / w, double(pixels_h) / h);
     auto cr = cairo_create(surf);
     draw(cr);
     cairo_destroy(cr);
@@ -69,7 +76,7 @@ Visual paint_object(const Object &o, const std::string &folder, int width, bool 
             double scale = std::min(1.0, double(std::max(40, width - reserve * 2)) / w);
             int formula_width = std::ceil(w * scale) + 4;
             int image_width = number.empty() ? formula_width : width;
-            auto image = canvas(image_width, std::ceil(h * scale) + 4, [&](auto cr) {
+            auto image = canvas(image_width, std::ceil(h * scale) + 4, pixel_density, [&](auto cr) {
                 cairo_save(cr);
                 cairo_translate(cr, (image_width - formula_width) / 2., 0);
                 cairo_scale(cr, scale, scale);
@@ -99,7 +106,7 @@ Visual paint_object(const Object &o, const std::string &folder, int width, bool 
         auto l = label(context, o.value, 16, family);
         int w, h;
         pango_layout_get_pixel_size(l, &w, &h);
-        auto result = canvas(w, h, [&](auto cr) {
+        auto result = canvas(w, h, pixel_density, [&](auto cr) {
             ink(cr, dark);
             pango_cairo_show_layout(cr, l);
         });
@@ -109,13 +116,13 @@ Visual paint_object(const Object &o, const std::string &folder, int width, bool 
         return result;
     }
     if (o.kind == Kind::Rule)
-        return canvas(width, 14, [&](auto cr) {
+        return canvas(width, 14, pixel_density, [&](auto cr) {
             cairo_set_source_rgba(cr, .5, .5, .5, .45);
             cairo_rectangle(cr, 0, 6, width, 1);
             cairo_fill(cr);
         });
     if (o.kind == Kind::Bullet || o.kind == Kind::Task)
-        return canvas(o.kind == Kind::Bullet ? 11 : 19, 18, [&](auto cr) {
+        return canvas(o.kind == Kind::Bullet ? 11 : 19, 18, pixel_density, [&](auto cr) {
             ink(cr, dark);
             if (o.kind == Kind::Bullet) {
                 cairo_arc(cr, 5, 10, 2.7, 0, 2 * M_PI);
@@ -197,7 +204,7 @@ Visual paint_object(const Object &o, const std::string &folder, int width, bool 
         }
         cairo_destroy(measure);
         cairo_surface_destroy(scratch);
-        auto result = canvas(cw * cols + 1, height, [&](auto cr) {
+        auto result = canvas(cw * cols + 1, height, pixel_density, [&](auto cr) {
             int y = 0;
             for (int i = 0; i < int(o.cells.size()); ++i) {
                 for (int j = 0; j < std::min(cols, int(o.cells[i].size())); ++j) {

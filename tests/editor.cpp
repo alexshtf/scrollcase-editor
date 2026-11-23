@@ -127,6 +127,11 @@ static void check_math_layout() {
         auto text_side = render("\\min\\nolimits" + argument, Kind::InlineMath);
         assert(in_text.height == text_side.height && in_text.width == text_side.width);
     }
+    Object high_dpi{};
+    high_dpi.kind = Kind::InlineMath;
+    high_dpi.value = "x^2";
+    auto dense = paint_object(high_dpi, ".", 780, false, "Noto Serif", 3.5);
+    assert(cairo_image_surface_get_width(dense.surface.get()) >= int(dense.width * 3.5));
     // The right-leaning bold T needs at least as much room for its
     // superscript as the ordinary italic T in the bundled math font.
     assert(render(R"(\boldsymbol T^T)").width >= render("T^T").width);
