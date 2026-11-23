@@ -394,6 +394,23 @@ class Window {
         gtk_file_dialog_set_title(d, for_new_file ? "Choose a Folder for the New File"
                                      : folder     ? "Open Folder"
                                                   : "Open Markdown File");
+        if (!folder) {
+            auto filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
+            auto text = gtk_file_filter_new();
+            gtk_file_filter_set_name(text, "Markdown and text files");
+            for (auto suffix : {"md", "markdown", "mdown", "mkd", "txt"})
+                gtk_file_filter_add_suffix(text, suffix);
+            g_list_store_append(filters, text);
+            auto all = gtk_file_filter_new();
+            gtk_file_filter_set_name(all, "All files");
+            gtk_file_filter_add_pattern(all, "*");
+            g_list_store_append(filters, all);
+            gtk_file_dialog_set_filters(d, G_LIST_MODEL(filters));
+            gtk_file_dialog_set_default_filter(d, text);
+            g_object_unref(all);
+            g_object_unref(text);
+            g_object_unref(filters);
+        }
         if (!root.empty()) {
             auto base = g_file_new_for_path(root.c_str());
             gtk_file_dialog_set_initial_folder(d, base);
