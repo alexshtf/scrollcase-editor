@@ -548,6 +548,11 @@ class Window {
             tree();
     }
     void load_document(const fs::path &absolute) {
+        std::error_code ec;
+        if (!fs::is_regular_file(absolute, ec)) {
+            error(ec ? ec.message() : "Choose a regular text file.");
+            return;
+        }
         auto f = g_file_new_for_path(absolute.c_str());
         char *bytes = nullptr;
         char *tag = nullptr;
