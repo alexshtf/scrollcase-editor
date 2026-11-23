@@ -1265,14 +1265,28 @@ bool Editor::enter() {
         }
         return false;
     }
+    static const std::regex quote(R"(^((?:[ \t]*>[ \t]?)+))");
+    std::string prefix;
+    if (std::regex_search(line, m, quote)) {
+        prefix = m.str();
+        line.erase(0, prefix.size());
+        if (line.empty() && gtk_text_iter_ends_line(&it)) {
+            replace({a + int(prefix.rfind('>')), p}, "");
+            return true;
+        }
+    }
     if (!std::regex_match(line, m, list)) {
+        if (!prefix.empty()) {
+            replace({p, p}, "\n" + prefix);
+            return true;
+        }
         if (line.empty())
             return false;
         replace({p, p}, "\n\n");
         return true;
     }
     if (m[5].str().empty() && gtk_text_iter_ends_line(&it)) {
-        replace({a, p}, "");
+        replace({a + int(prefix.size()), p}, "");
         return true;
     }
     auto marker = m[2].str();
@@ -1284,6 +1298,6 @@ bool Editor::enter() {
             marker = next + marker.back();
         }
     }
-    replace({p, p}, "\n" + m[1].str() + marker + m[3].str() + (m[4].matched ? "[ ] " : ""));
+    replace({p, p}, "\n" + prefix + m[1].str() + marker + m[3].str() + (m[4].matched ? "[ ] " : ""));
     return true;
 }
