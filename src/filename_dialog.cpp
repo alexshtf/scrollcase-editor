@@ -43,6 +43,7 @@ void prompt_new_filename(GtkWindow *parent, const fs::path &dir,
     gtk_label_set_xalign(GTK_LABEL(message), 0);
     gtk_widget_set_visible(message, false);
     gtk_box_append(GTK_BOX(box), message);
+    on_signal(entry, "changed", [message] { gtk_widget_set_visible(message, false); });
     on_signal(cancel, "clicked", [prompt] { gtk_window_destroy(prompt); });
     on_signal(create, "clicked", [prompt, entry, message, dir, chosen = std::move(chosen)] {
         fs::path name(gtk_editable_get_text(GTK_EDITABLE(entry)));
