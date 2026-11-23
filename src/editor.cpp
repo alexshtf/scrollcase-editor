@@ -718,6 +718,7 @@ void Editor::refresh() {
                 used.emplace(key, cached->second);
             continue;
         }
+        auto existing = used.find(key);
         auto cached = pictures.find(key);
         auto drawable = o;
         if (o.kind == Kind::Picture && !workspace.empty() && !o.value.empty() && o.value[0] == '/') {
@@ -727,10 +728,11 @@ void Editor::refresh() {
                     (std::filesystem::path(workspace) / std::filesystem::path(o.value).relative_path())
                         .string();
         }
-        auto vis = cached != pictures.end() ? cached->second
-                                            : paint_object(drawable, folder, render_width, dark,
-                                                           prose_family, monitor_scale * zoom / 100.);
-        if (cached == pictures.end())
+        auto vis = existing != used.end()     ? existing->second
+                   : cached != pictures.end() ? cached->second
+                                              : paint_object(drawable, folder, render_width, dark,
+                                                             prose_family, monitor_scale * zoom / 100.);
+        if (cached == pictures.end() && existing == used.end())
             vis.depth = std::lround(vis.depth * zoom / 100.);
         used.emplace(key, vis);
         if (!vis.surface && !vis.texture)
@@ -1240,8 +1242,7 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(
-        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))
