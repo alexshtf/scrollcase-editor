@@ -1,4 +1,5 @@
 #include "../src/editor.hpp"
+#include "../src/filename_dialog.hpp"
 #include "../src/file_format.hpp"
 #include <algorithm>
 #include <cassert>
@@ -338,6 +339,9 @@ int main(int argc, char **argv) {
     auto ragged = parse_markdown("| A | B |\n|---|---|\n| tea |\n");
     auto &table = ragged.objects.at(0);
     assert(table.cell_ranges.at(1).at(1).a < 0 && table.row_ends.at(1) == 27);
+    assert(dated_filename("2024-02-29-note.md"));
+    assert(!dated_filename("2025-02-29-note.md"));
+    assert(!dated_filename("2abc-xx-xx-note.md"));
     auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
     assert(unmatched.objects.empty() && unmatched.code.size() == 1);
     if (argc < 2 || std::string(argv[1]) != "--gtk") {

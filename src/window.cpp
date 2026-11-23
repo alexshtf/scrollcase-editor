@@ -754,8 +754,8 @@ class Window {
         gtk_widget_set_margin_start(box, depth * 13);
         if (symbol)
             gtk_box_append(GTK_BOX(box), gtk_image_new_from_icon_name(symbol));
-        bool dated = list == files && title.size() > 13 && title[4] == '-' && title[7] == '-' &&
-                     title[10] == '-' && g_ascii_isdigit(title[0]);
+        bool dated =
+            symbol && std::string_view(symbol) == "text-x-generic-symbolic" && dated_filename(title);
         auto label = gtk_label_new(dated ? title.c_str() + 11 : title.c_str());
         gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_MIDDLE);
         gtk_label_set_xalign(GTK_LABEL(label), 0);

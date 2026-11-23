@@ -3,6 +3,20 @@
 #include <algorithm>
 
 namespace fs = std::filesystem;
+bool dated_filename(const std::string &title) {
+    if (title.size() <= 11 || title[4] != '-' || title[7] != '-' || title[10] != '-')
+        return false;
+    unsigned year = 0, month = 0, day = 0;
+    for (size_t i = 0; i < 10; ++i) {
+        if (i == 4 || i == 7)
+            continue;
+        if (!g_ascii_isdigit(title[i]))
+            return false;
+        auto &part = i < 4 ? year : i < 7 ? month : day;
+        part = part * 10 + title[i] - '0';
+    }
+    return g_date_valid_dmy(day, static_cast<GDateMonth>(month), year);
+}
 bool markdown_file(const fs::path &p) {
     auto ext = p.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), g_ascii_tolower);
