@@ -102,6 +102,11 @@ struct Reader {
             Range full{a, b};
             hide(a, r.a, full);
             hide(r.b, b, full);
+            if (r.b - r.a >= 2 && s[r.a] == ' ' && s[r.b - 1] == ' ' &&
+                s.find_first_not_of(' ', r.a) < size_t(r.b)) {
+                hide(r.a, r.a + 1, full);
+                hide(r.b - 1, r.b, full);
+            }
             protect(full);
             style("inline-code");
         } else if (t == CMARK_NODE_CODE_BLOCK) {

@@ -290,6 +290,8 @@ int main(int argc, char **argv) {
     auto numbered_task = parse_markdown("12) [x] done\n");
     assert(numbered_task.objects.size() == 1 && numbered_task.objects[0].kind == Kind::Task &&
            numbered_task.objects[0].range.a == 4 && numbered_task.objects[0].value == "x");
+    auto padded_code = parse_markdown("`` `x` ``");
+    assert(padded_code.syntax.size() == 4 && parse_markdown("`   `").syntax.size() == 2);
     auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
     assert(unmatched.objects.empty() && unmatched.code.size() == 1);
     if (argc < 2 || std::string(argv[1]) != "--gtk") {
