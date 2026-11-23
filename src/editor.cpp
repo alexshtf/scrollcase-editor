@@ -1042,19 +1042,17 @@ void Editor::edit_cell(GtkWidget *area, Range range, double x, double y) {
         close_cell();
         // Keep the field outside the text view's input-method and key controllers.
         // The rendered table can now reflow while its cell is being typed.
-        auto entry = gtk_entry_new();
-        cell_entry = entry;
-        gtk_widget_set_halign(entry, GTK_ALIGN_START);
-        gtk_widget_set_valign(entry, GTK_ALIGN_START);
         int top = 0;
         for (int i = 0; i < row; ++i)
             top += (*heights)[i];
         int cell_width = gtk_widget_get_width(area) / cells.size();
         graphene_point_t local{float(col * cell_width), float(top)}, where;
-        if (!gtk_widget_compute_point(area, pane, &local, &where)) {
-            cell_entry = nullptr;
+        if (!gtk_widget_compute_point(area, pane, &local, &where))
             return;
-        }
+        auto entry = gtk_entry_new();
+        cell_entry = entry;
+        gtk_widget_set_halign(entry, GTK_ALIGN_START);
+        gtk_widget_set_valign(entry, GTK_ALIGN_START);
         gtk_widget_set_margin_start(entry, std::max(0, int(where.x)));
         gtk_widget_set_margin_top(entry, std::max(0, int(where.y)));
         gtk_widget_set_size_request(entry, cell_width, (*heights)[row]);
@@ -1144,6 +1142,7 @@ void Editor::activate_object(Range range, Kind kind) {
 void Editor::undo(bool redo) {
     if (!(redo ? gtk_text_buffer_get_can_redo(history) : gtk_text_buffer_get_can_undo(history)))
         return;
+    close_cell();
     if (!source && changed)
         refresh();
     if (redo)
@@ -1266,7 +1265,8 @@ bool Editor::enter() {
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
     static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
-    static const std::regex list(R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+    static const std::regex list(
+        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))
