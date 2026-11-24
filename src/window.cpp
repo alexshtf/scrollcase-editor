@@ -47,6 +47,7 @@ class Window : public std::enable_shared_from_this<Window> {
     FileFormat format;
     bool dialog = false, closing = false;
     std::map<std::string, Callback> commands;
+    std::vector<std::string> document_actions;
     explicit Window(GtkApplication *app) : app(app) {
         window = GTK_WINDOW(gtk_application_window_new(app));
         gtk_window_set_default_size(window, 1180, 810);
@@ -297,6 +298,16 @@ class Window : public std::enable_shared_from_this<Window> {
                [this] { editor.format("\n| Heading | Heading |\n| --- | --- |\n| ", " | |\n"); });
         g_menu_append_submenu(model, "Format", G_MENU_MODEL(format));
         g_object_unref(format);
+        document_actions = {"select-lines", "duplicate", "delete-lines", "move-up", "move-down",
+                            "bold", "italic", "inline-code", "strike", "inline-math", "link",
+                            "heading", "quote", "bullets", "task", "code", "equation", "table"};
+        g_signal_connect_swapped(window, "notify::focus-widget", G_CALLBACK(+[](Window *w) {
+            bool enabled = !GTK_IS_EDITABLE(gtk_window_get_focus(w->window));
+            for (const auto &name : w->document_actions) {
+                auto action = g_action_map_lookup_action(G_ACTION_MAP(w->window), name.c_str());
+                g_simple_action_set_enabled(G_SIMPLE_ACTION(action), enabled);
+            }
+        }), this);
         section = g_menu_new();
         action(section, "Source Mode", "source", "<Control>slash", [this] {
             gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(editor.source ? write_mode : mode), true);

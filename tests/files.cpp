@@ -107,6 +107,13 @@ int main() {
     auto buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
     command("win.select-all");
     assert(gtk_text_buffer_get_has_selection(buffer));
+    command("win.find");
+    auto field = descendant(GTK_WIDGET(main), [](GtkWidget *widget) { return GTK_IS_SEARCH_ENTRY(widget); });
+    assert(field && !g_action_group_get_action_enabled(G_ACTION_GROUP(main), "delete-lines"));
+    auto bar = gtk_widget_get_ancestor(field, GTK_TYPE_SEARCH_BAR);
+    gtk_search_bar_set_search_mode(GTK_SEARCH_BAR(bar), false);
+    gtk_widget_grab_focus(view);
+    command("win.select-all");
     command("win.copy");
     command("win.cut");
     assert(buffer_text(buffer).empty());
