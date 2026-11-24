@@ -227,6 +227,7 @@ void Editor::refresh() {
     pictures.swap(used);
     if (reset || old_code != active_code)
         update_decorations();
+    queue_copy_buttons();
     geometry_changed = false;
     gtk_text_buffer_set_modified(tb, modified);
     force = false;
@@ -234,6 +235,100 @@ void Editor::refresh() {
     gtk_widget_queue_draw(view);
     if (updated)
         updated(edited);
+}
+void Editor::queue_copy_buttons() {
+    if (source || pending_buttons || (doc.code.empty() && copy_buttons.empty()))
+        return;
+    // Resolve the visible lines after the text projection and layout have updated.
+    pending_buttons = g_idle_add(+[](gpointer p) -> gboolean {
+        auto e = static_cast<Editor *>(p);
+        e->pending_buttons = 0;
+        if (!e->source)
+            e->update_copy_buttons();
+        return G_SOURCE_REMOVE;
+    }, this);
+}
+
+void Editor::update_copy_buttons() {
+    if (doc.code.empty() && copy_buttons.empty())
+        return;
+    auto tv = GTK_TEXT_VIEW(view);
+    GdkRectangle clip;
+    gtk_text_view_get_visible_rect(tv, &clip);
+    if (!gtk_widget_get_mapped(view) || clip.height <= 0)
+        return;
+    GtkTextIter top, bottom;
+    gtk_text_view_get_line_at_y(tv, &top, clip.y, nullptr);
+    gtk_text_view_get_line_at_y(tv, &bottom, clip.y + clip.height, nullptr);
+    if (!gtk_text_iter_ends_line(&bottom))
+        gtk_text_iter_forward_to_line_end(&bottom);
+    int first = byte(top), last = byte(bottom);
+    auto block = std::lower_bound(doc.code.begin(), doc.code.end(), first,
+                                  [](const CodeBlock &c, int p) { return c.range.b < p; });
+    auto unused = copy_buttons;
+    for (; block != doc.code.end() && block->range.a <= last; ++block) {
+        if (!block->literal)
+            continue;
+        size_t index = block - doc.code.begin();
+        GtkTextIter at;
+        gtk_text_buffer_get_iter_at_mark(GTK_TEXT_BUFFER(buffer), &at, decorations[index].start);
+        if (gtk_text_iter_get_line(&at) < gtk_text_iter_get_line(&top))
+            continue;
+        GdkRectangle glyph;
+        gtk_text_view_get_iter_location(tv, &at, &glyph);
+        auto &button = copy_buttons[index];
+        if (!button) {
+            button = gtk_button_new_from_icon_name("edit-copy-symbolic");
+            gtk_widget_set_tooltip_text(button, "Copy code");
+            gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                           "Copy code", -1);
+            gtk_widget_add_css_class(button, "flat");
+            gtk_widget_add_css_class(button, "copy-code");
+            gtk_widget_set_focus_on_click(button, false);
+            g_signal_connect_swapped(button, "clicked", G_CALLBACK(+[](Editor *e, GtkButton *b) {
+                                         e->copy_code(GTK_WIDGET(b));
+                                     }), this);
+            gtk_widget_set_halign(button, GTK_ALIGN_END);
+            gtk_widget_set_valign(button, GTK_ALIGN_START);
+            gtk_overlay_add_overlay(GTK_OVERLAY(write_overlay), button);
+        }
+        GtkRequisition size;
+        gtk_widget_get_preferred_size(button, nullptr, &size);
+        int width = size.width - gtk_widget_get_margin_end(button);
+        int height = size.height - gtk_widget_get_margin_top(button);
+        constexpr int gap = 6;
+        if (width + 2 * gap > copy_gutter) {
+            copy_gutter = width + 2 * gap;
+            resized(gtk_widget_get_width(view));
+        }
+        int y;
+        gtk_text_view_buffer_to_window_coords(tv, GTK_TEXT_WINDOW_WIDGET, 0, glyph.y, nullptr, &y);
+        gtk_widget_set_margin_end(button, gtk_text_view_get_right_margin(tv) - width - gap);
+        gtk_widget_set_margin_top(button, std::max(0, y + (glyph.height - height) / 2));
+        unused.erase(index);
+    }
+    for (auto [index, button] : unused) {
+        gtk_overlay_remove_overlay(GTK_OVERLAY(write_overlay), button);
+        copy_buttons.erase(index);
+    }
+}
+
+void Editor::copy_code(GtkWidget *button) {
+    auto found = std::find_if(copy_buttons.begin(), copy_buttons.end(),
+                              [&](const auto &entry) { return entry.second == button; });
+    if (source || found == copy_buttons.end() || found->first >= decorations.size())
+        return;
+    // A keystroke can precede the idle reparse. Follow the panel's mark to its current block.
+    GtkTextIter at;
+    gtk_text_buffer_get_iter_at_mark(GTK_TEXT_BUFFER(buffer), &at, decorations[found->first].start);
+    int offset = source_offset(at);
+    if (changed)
+        refresh();
+    for (const auto &code : doc.code)
+        if (code.literal && code.range.contains(offsets.at(offset))) {
+            gdk_clipboard_set_text(gtk_widget_get_clipboard(view), code.literal->c_str());
+            return;
+        }
 }
 static void track_mark(GtkTextMark *&mark, const GtkTextIter &at, bool left_gravity) {
     auto buffer = gtk_text_iter_get_buffer(&at);

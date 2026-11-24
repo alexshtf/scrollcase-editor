@@ -1,3 +1,9 @@
+scrollcase-editor (0.2.5) unstable; urgency=medium
+
+  * Add a Copy code button to fenced and indented code blocks in Write mode.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Tue, 24 Nov 2026 21:18:15 +0200
+
 scrollcase-editor (0.2.4) unstable; urgency=medium
 
   * Keep the front matter background and heading lines visible while typing

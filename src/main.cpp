@@ -45,6 +45,7 @@ int main(int argc, char **argv) {
 .file-line:hover .file-actions,.file-actions:focus-within {opacity:1;}
 .current-file,.current-file:hover {background:alpha(#56977f,.21);box-shadow:inset 3px 0 #498873;}
 textview.paper,textview.paper text {background-color:mix(@theme_base_color,#ad9a72,.025);color:@theme_text_color;}
+.copy-code {min-width:18px;min-height:18px;padding:2px;}
 .statusbar {padding:3px 12px;border-top:1px solid alpha(@theme_fg_color,.11);font-size:12px;}
 .statusbar separator {margin:6px 0;background:alpha(@theme_fg_color,.13);}
 .statusbar button {min-height:20px;min-width:18px;padding:2px 5px;}

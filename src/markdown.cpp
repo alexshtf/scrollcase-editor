@@ -149,7 +149,8 @@ struct Reader {
                                 {info, info_end},
                                 s.substr(info, info_end - info),
                                 fenced,
-                                static_cast<unsigned>(quotes[l - 1].size())});
+                                static_cast<unsigned>(quotes[l - 1].size()),
+                                cmark_node_get_literal(n)});
             protect(r);
             style("code-block");
             return;
@@ -364,6 +365,7 @@ struct Reader {
         // Padding keeps all following source positions exact. No template is executed.
         static const std::regex asset(
             R"rx(\(\{\{\s*["']([^"'\n]+)["']\s*\|\s*(?:absolute_url|relative_url)\s*\}\}\))rx");
+        bool expanded_assets = false;
         for (std::sregex_iterator it(s.begin(), s.end(), asset), end; it != end; ++it) {
             auto m = *it;
             std::string url = "<" + m[1].str() + ">";
@@ -374,6 +376,7 @@ struct Reader {
                 continue;
             url.resize(room, ' ');
             shadow.replace(m.position() + 1, room, url);
+            expanded_assets = true;
         }
         auto front = doc;
         auto front_protected = protected_text;
@@ -389,9 +392,20 @@ struct Reader {
             cmark_parser_free(parser);
         };
         walk();
+        // Template examples inside code must retain their original text in the literal.
+        bool restore_code = false;
+        if (expanded_assets) {
+            for (const auto &code : doc.code) {
+                int start = code.range.a, length = code.range.b - start;
+                if (code.literal && shadow.compare(start, length, s, start, length) != 0) {
+                    shadow.replace(start, length, s, start, length);
+                    restore_code = true;
+                }
+            }
+        }
         auto before = doc.objects.size();
         math();
-        if (doc.objects.size() > before) {
+        if (doc.objects.size() > before || restore_code) {
             // TeX subscripts, asterisks and escapes belong to TeX. Mask the islands
             // without moving cmark’s byte columns or altering the editable source.
             std::vector<Object> formulas(doc.objects.begin() + before, doc.objects.end());

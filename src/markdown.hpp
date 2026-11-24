@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,7 @@ struct CodeBlock {
     std::string id;
     bool fenced;
     unsigned quote_depth = 0;
+    std::optional<std::string> literal{}; // Front matter also has a panel, but is not a code block.
 };
 struct Heading {
     int offset, level;

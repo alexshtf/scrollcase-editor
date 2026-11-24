@@ -29,13 +29,16 @@ static void manuscript_allocate(GtkWidget *w, int width, int height, int baselin
     GTK_WIDGET_CLASS(manuscript_view_parent_class)->size_allocate(w, width, height, baseline);
 }
 void Editor::resized(int width) {
+    if (width != last_width)
+        queue_copy_buttons();
     last_width = width;
     int target = 790 * zoom / 100;
     int margin = std::max(std::min(width / 10, 32), (width - target) / 2);
     auto tv = GTK_TEXT_VIEW(view);
+    int right_margin = std::max(margin, copy_gutter);
     gtk_text_view_set_left_margin(tv, margin);
-    gtk_text_view_set_right_margin(tv, margin);
-    int available = std::max(1, std::min(target, width - 2 * margin) - 10);
+    gtk_text_view_set_right_margin(tv, right_margin);
+    int available = std::max(1, std::min(target, width - margin - right_margin) - 10);
     if (available != column) {
         column = available;
         geometry_changed = true;
@@ -80,11 +83,18 @@ Editor::Editor() {
                                    GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), view);
     stack = gtk_stack_new();
-    gtk_stack_add_named(GTK_STACK(stack), scroller, "write");
+    write_overlay = gtk_overlay_new();
+    gtk_overlay_set_child(GTK_OVERLAY(write_overlay), scroller);
+    gtk_stack_add_named(GTK_STACK(stack), write_overlay, "write");
     gtk_overlay_set_child(GTK_OVERLAY(pane), stack);
     gtk_widget_set_vexpand(pane, true);
-    g_signal_connect_swapped(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller)),
-                             "value-changed", G_CALLBACK(+[](Editor *e) { e->close_cell(); }), this);
+    auto scroll = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroller));
+    g_signal_connect_swapped(scroll, "value-changed", G_CALLBACK(+[](Editor *e) {
+                                 e->close_cell();
+                                 e->queue_copy_buttons();
+                             }), this);
+    g_signal_connect_swapped(scroll, "changed", G_CALLBACK(+[](Editor *e) { e->queue_copy_buttons(); }), this);
+    g_signal_connect_swapped(view, "map", G_CALLBACK(+[](Editor *e) { e->queue_copy_buttons(); }), this);
     gtk_widget_set_hexpand(view, true);
     gtk_widget_set_vexpand(view, true);
     gtk_widget_add_css_class(view, "paper");
@@ -373,6 +383,8 @@ void Editor::set_zoom(int percent) {
 Editor::~Editor() {
     if (pending)
         g_source_remove(pending);
+    if (pending_buttons)
+        g_source_remove(pending_buttons);
     for (auto a : anchors)
         g_object_unref(a);
     gtk_style_context_remove_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(zoom_css));

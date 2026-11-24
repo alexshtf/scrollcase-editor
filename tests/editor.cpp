@@ -58,6 +58,9 @@ static void check_quote_parser() {
     const std::string quoted_code = "> Before\n>\n> ~~~c\n> x\n>\n> y\n> ~~~\n>\n> After\n";
     auto quoted = parse_markdown(quoted_code);
     assert(quoted.code.size() == 1 && quoted.block_spacing.size() == 2);
+    assert(quoted.code[0].literal == "x\n\ny\n");
+    const std::string example = "![plot]({{ \"assets/plot.png\" | absolute_url }})";
+    assert(parse_markdown("    " + example).code.at(0).literal == example + "\n");
     for (auto r : quoted.block_spacing)
         assert(quoted_code.substr(r.a, r.b - r.a) == ">\n");
     auto closing = quoted_code.find("> ~~~\n");
@@ -465,6 +468,96 @@ static void check_typing_over_selection(Editor &editor) {
     }
 }
 
+static void check_copy_code(Editor &editor) {
+    const std::string document = "Intro\n\n> ~~~python\n>   α()\n>\n>   β()\n> ~~~\n\n"
+                                 "Paragraph\n\n    second()\n";
+    editor.load(document, ".");
+    editor.refresh();
+    render_frames(80);
+    auto tv = GTK_TEXT_VIEW(editor.view);
+    auto pick_button = [&](int line) {
+        GtkTextIter it;
+        gtk_text_buffer_get_iter_at_line(editor.active_buffer(), &it, line);
+        GdkRectangle glyph;
+        gtk_text_view_get_iter_location(tv, &it, &glyph);
+        int y;
+        gtk_text_view_buffer_to_window_coords(tv, GTK_TEXT_WINDOW_WIDGET, 0, glyph.y + glyph.height / 2,
+                                              nullptr, &y);
+        for (int x = gtk_widget_get_width(editor.view) - 1; x >= glyph.x; --x) {
+            auto target = gtk_widget_pick(editor.pane, x, y, GTK_PICK_DEFAULT);
+            auto button = target ? gtk_widget_get_ancestor(target, GTK_TYPE_BUTTON) : nullptr;
+            if (button && gtk_widget_has_css_class(button, "copy-code"))
+                return button;
+        }
+        return static_cast<GtkWidget *>(nullptr);
+    };
+    auto button_at_line = [&](int line) {
+        auto button = pick_button(line);
+        for (int frame = 0; !button && frame < 30; ++frame) {
+            render_frames(20);
+            button = pick_button(line);
+        }
+        return button;
+    };
+    auto check = [&](GtkWidget *button, const char *expected) {
+        assert(button);
+        g_signal_emit_by_name(button, "clicked");
+        auto provider = gdk_clipboard_get_content(gtk_widget_get_clipboard(editor.view));
+        GValue value = G_VALUE_INIT;
+        g_value_init(&value, G_TYPE_STRING);
+        assert(provider && gdk_content_provider_get_value(provider, &value, nullptr));
+        assert(g_strcmp0(g_value_get_string(&value), expected) == 0);
+        g_value_unset(&value);
+    };
+    check(button_at_line(3), "  α()\n\n  β()\n");
+    auto second = button_at_line(10);
+    check(second, "second()\n");
+    assert(editor.text() == document && !gtk_text_buffer_get_modified(editor.active_buffer()));
+    editor.jump(document.find("second"));
+    gtk_text_buffer_insert_at_cursor(editor.active_buffer(), "λ", -1);
+    check(second, "λsecond()\n"); // Click before the queued reparse.
+
+    std::string long_doc = document;
+    for (int line = 0; line < 100; ++line)
+        long_doc += "prose\n";
+    editor.load(long_doc + "\n~~~\nlast\n~~~", ".");
+    render_frames(80);
+    auto scroll = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(tv));
+    gtk_adjustment_set_value(scroll, gtk_adjustment_get_upper(scroll) - gtk_adjustment_get_page_size(scroll));
+    render_frames(80);
+    check(button_at_line(gtk_text_buffer_get_line_count(editor.active_buffer()) - 2), "last\n");
+
+    auto window = GTK_WINDOW(gtk_widget_get_root(editor.pane));
+    int original_width = gtk_widget_get_width(GTK_WIDGET(window));
+    int original_height = gtk_widget_get_height(GTK_WIDGET(window));
+    gtk_window_set_default_size(window, 420, original_height);
+    editor.set_zoom(150);
+    std::string code(120, 'x');
+    editor.load("Intro\n\n```python\n" + code + "\n```", ".");
+    render_frames(120);
+    auto button = button_at_line(3);
+    check(button, (code + "\n").c_str());
+    graphene_rect_t bounds;
+    assert(gtk_widget_compute_bounds(button, editor.view, &bounds));
+    GtkTextIter it;
+    gtk_text_buffer_get_iter_at_line(editor.active_buffer(), &it, 3);
+    int first_y = -1, last_y = -1;
+    while (!gtk_text_iter_ends_line(&it)) {
+        GdkRectangle glyph;
+        gtk_text_view_get_iter_location(tv, &it, &glyph);
+        int right;
+        gtk_text_view_buffer_to_window_coords(tv, GTK_TEXT_WINDOW_WIDGET, glyph.x + glyph.width, glyph.y,
+                                              &right, &last_y);
+        assert(right < bounds.origin.x);
+        if (first_y < 0)
+            first_y = last_y;
+        gtk_text_iter_forward_char(&it);
+    }
+    assert(last_y > first_y);
+    editor.set_zoom(100);
+    gtk_window_set_default_size(window, original_width, original_height);
+}
+
 static void check_clipboard(Editor &editor) {
     const std::string document = "prose $x^2$\n\n~~~tex\nα\n~~~";
     editor.load(document, ".");
@@ -811,6 +904,7 @@ int main(int argc, char **argv) {
     check_code_spacing(editor);
     check_code_undo(editor);
     check_formula_search(editor);
+    check_copy_code(editor);
     check_clipboard(editor);
     std::string article;
     for (int i = 0; i < 75; ++i)

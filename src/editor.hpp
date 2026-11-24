@@ -64,10 +64,11 @@ class Editor {
 
   private:
     GtkTextBuffer *history;
-    GtkWidget *stack, *source_view;
+    GtkWidget *stack, *source_view, *write_overlay;
     GtkCssProvider *zoom_css;
     std::string prose_family = "Noto Serif", code_family = "DejaVu Sans Mono";
     int column = 150;
+    int copy_gutter = 0;
     bool geometry_changed = true;
     int zoom = 100, byte_cursor = 0;
     struct Decoration {
@@ -76,6 +77,11 @@ class Editor {
         bool draw_when_empty = false;
     };
     std::vector<Decoration> decorations;
+    std::map<size_t, GtkWidget *> copy_buttons;
+    guint pending_buttons = 0;
+    void queue_copy_buttons();
+    void update_copy_buttons();
+    void copy_code(GtkWidget *button);
     void update_decorations();
     void trim_decorations(size_t count);
     bool projection_stale = false;
