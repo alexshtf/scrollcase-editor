@@ -471,6 +471,14 @@ int main(int argc, char **argv) {
     editor.load("before $xy$ after", ".");
     editor.jump(9);
     assert(!editor.enter());
+    editor.load("a`b", ".");
+    GtkTextIter a_fmt, z_fmt;
+    gtk_text_buffer_get_bounds(b, &a_fmt, &z_fmt);
+    gtk_text_buffer_select_range(b, &z_fmt, &a_fmt);
+    editor.format("`", "`");
+    assert(editor.text() == "``a`b``");
+    editor.format("`", "`");
+    assert(editor.text() == "a`b");
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);

@@ -89,6 +89,15 @@ void Editor::paste() {
             g_free(text);
         }, request);
 }
+static size_t longest_backticks(const std::string &text) {
+    size_t longest = 0, run = 0;
+    for (char c : text) {
+        run = c == '`' ? run + 1 : 0;
+        longest = std::max(longest, run);
+    }
+    return longest;
+}
+
 void Editor::format(const std::string &before, const std::string &after, bool prefix) {
     if (changed)
         refresh();
@@ -120,11 +129,20 @@ void Editor::format(const std::string &before, const std::string &after, bool pr
     auto range = selection_range();
     auto content = contents.substr(range.a, range.b - range.a);
     std::string opening = before, closing = after;
-    if (!content.empty() && !after.empty() && range.a >= int(before.size()) &&
-        contents.compare(range.a - before.size(), before.size(), before) == 0 &&
-        contents.compare(range.b, after.size(), after) == 0) {
-        range.a -= before.size();
-        range.b += after.size();
+    if (before == "`" && after == "`" && !content.empty()) {
+        opening.assign(longest_backticks(content) + 1, '`');
+        closing = opening;
+        if (content.front() == '`' || content.back() == '`' ||
+            (content.front() == ' ' && content.back() == ' ' && content.find_first_not_of(' ') != content.npos)) {
+            opening += ' ';
+            closing.insert(0, " ");
+        }
+    }
+    if (!content.empty() && !closing.empty() && range.a >= int(opening.size()) &&
+        contents.compare(range.a - opening.size(), opening.size(), opening) == 0 &&
+        contents.compare(range.b, closing.size(), closing) == 0) {
+        range.a -= opening.size();
+        range.b += closing.size();
         opening.clear();
         closing.clear();
     }
