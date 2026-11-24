@@ -29,6 +29,11 @@ void Editor::undo(bool redo) {
     if (visible.height > 0 && (caret.y < visible.y || caret.y + caret.height > visible.y + visible.height))
         gtk_text_view_scroll_to_mark(tv, gtk_text_buffer_get_insert(tb), .1, false, 0, 0);
 }
+std::string Editor::selected_text() {
+    auto range = selection_range();
+    return contents.substr(range.a, range.b - range.a);
+}
+
 void Editor::copy(bool cut) {
     auto range = selection_range();
     if (range.a == range.b)

@@ -234,8 +234,12 @@ class Window : public std::enable_shared_from_this<Window> {
         action(section, "Undo", "undo", "<Control>z", [this] { editor.undo(false); });
         action(section, "Redo", "redo", "<Control><Shift>z", [this] { editor.undo(true); });
         action(section, "Find…", "find", "<Control>f", [this] {
+            auto query = editor.selected_text();
+            if (!query.empty() && query.find('\n') == query.npos)
+                gtk_editable_set_text(GTK_EDITABLE(searchentry), query.c_str());
             gtk_search_bar_set_search_mode(GTK_SEARCH_BAR(searchbar), true);
             gtk_widget_grab_focus(searchentry);
+            gtk_editable_select_region(GTK_EDITABLE(searchentry), 0, -1);
         });
         g_menu_append_section(model, nullptr, G_MENU_MODEL(section));
         g_object_unref(section);
