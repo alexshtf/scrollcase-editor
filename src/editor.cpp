@@ -21,8 +21,11 @@ static void manuscript_layer(GtkTextView *tv, GtkTextViewLayer layer, GtkSnapsho
 }
 static void manuscript_allocate(GtkWidget *w, int width, int height, int baseline) {
     auto e = reinterpret_cast<ManuscriptView *>(w)->editor;
-    if (e)
+    if (e && width > 0) {
+        if (gtk_text_view_get_wrap_mode(GTK_TEXT_VIEW(w)) == GTK_WRAP_NONE)
+            gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(w), GTK_WRAP_WORD_CHAR);
         e->resized(width);
+    }
     GTK_WIDGET_CLASS(manuscript_view_parent_class)->size_allocate(w, width, height, baseline);
 }
 void Editor::resized(int width) {
@@ -86,7 +89,7 @@ Editor::Editor() {
     gtk_widget_set_vexpand(view, true);
     gtk_widget_add_css_class(view, "paper");
     auto v = GTK_TEXT_VIEW(view);
-    gtk_text_view_set_wrap_mode(v, GTK_WRAP_WORD_CHAR);
+    // The first positive allocation enables wrapping at the actual viewport width.
     gtk_text_view_set_top_margin(v, 32);
     gtk_text_view_set_bottom_margin(v, 100);
 
@@ -96,7 +99,9 @@ Editor::Editor() {
     history = GTK_TEXT_BUFFER(gtk_source_buffer_new(nullptr));
     source_view = gtk_source_view_new_with_buffer(GTK_SOURCE_BUFFER(history));
     gtk_widget_add_css_class(source_view, "scrollcase-editor-source");
-    gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(source_view), GTK_WRAP_WORD_CHAR);
+    g_signal_connect(source_view, "map", G_CALLBACK(+[](GtkWidget *widget, gpointer) {
+        gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(widget), GTK_WRAP_WORD_CHAR);
+    }), nullptr);
     gtk_text_view_set_monospace(GTK_TEXT_VIEW(source_view), true);
     gtk_text_view_set_left_margin(GTK_TEXT_VIEW(source_view), 20);
     gtk_text_view_set_right_margin(GTK_TEXT_VIEW(source_view), 32);

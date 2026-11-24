@@ -609,6 +609,11 @@ int main(int argc, char **argv) {
     editor.jump(2);
     assert(editor.enter());
     assert(editor.text() == "$$\n\n$$");
+    auto long_token = std::string(50000, 'x');
+    editor.load(long_token, ".");
+    editor.jump(long_token.size());
+    assert(editor.text() == long_token);
+    editor.load("", ".");
     // Frames exercise GTK's text layout and snapshot paths during a scrolled switch.
     gtk_window_set_default_size(GTK_WINDOW(win), 800, 500);
     gtk_window_present(GTK_WINDOW(win));
