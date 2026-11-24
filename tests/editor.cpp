@@ -465,6 +465,9 @@ int main(int argc, char **argv) {
     editor.load("~~~python title=example", ".");
     editor.jump(22);
     assert(editor.enter() && editor.text() == "~~~python title=example\n\n~~~");
+    editor.load("one\n  \ntwo", ".");
+    editor.jump(6);
+    assert(!editor.enter());
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);

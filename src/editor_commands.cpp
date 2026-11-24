@@ -249,7 +249,7 @@ bool Editor::enter() {
             replace({p, p}, "\n" + prefix);
             return true;
         }
-        if (line.empty())
+        if (line.find_first_not_of(" \t") == std::string::npos)
             return false;
         replace({p, p}, "\n\n");
         return true;
