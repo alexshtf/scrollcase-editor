@@ -248,6 +248,7 @@ class Window : public std::enable_shared_from_this<Window> {
         action(format, "Link", "link", "<Control>k", [this] { editor.format("[", "](url)"); });
         action(format, "Heading", "heading", "<Control>1", [this] { editor.format("# ", "", true); });
         action(format, "Quote", "quote", nullptr, [this] { editor.format("> ", "", true); });
+        action(format, "Bulleted List", "bullets", nullptr, [this] { editor.format("- ", "", true); });
         action(format, "Task List", "task", nullptr, [this] { editor.format("- [ ] ", "", true); });
         action(format, "Code Block", "code", nullptr, [this] { editor.format("\n```\n", "\n```\n"); });
         action(format, "Math Block", "equation", nullptr, [this] { editor.format("\n$$\n", "\n$$\n"); });
