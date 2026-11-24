@@ -83,6 +83,8 @@ void Editor::paste() {
                         normalized += *p;
                 }
                 e->replace({start, std::max(start, position(request->end))}, normalized);
+                gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(e->active_view()),
+                                                   gtk_text_buffer_get_insert(e->active_buffer()));
             }
             g_free(text);
         }, request);
