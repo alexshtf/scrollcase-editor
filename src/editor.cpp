@@ -572,16 +572,11 @@ void Editor::toggle() {
     // its frame clock when the user switches again before the animation ends.
     int within_line = std::min(visible.y - old_y, std::max(0, height - 1));
     auto adjustment = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(target));
-    double scroll = line_y + gtk_text_view_get_top_margin(target) + within_line;
-    if (caret_visible && visible.height > 0) {
-        GdkRectangle caret;
-        gtk_text_view_get_iter_location(target, &ins, &caret);
-        // Folding and wrapping can put the same on-screen selection below the
-        // restored viewport. Scroll only as far as needed to keep it visible.
-        scroll = std::clamp(scroll, double(caret.y + std::min(caret.height, visible.height) - visible.height),
-                            double(caret.y));
-    }
-    gtk_adjustment_set_value(adjustment, scroll);
+    gtk_adjustment_set_value(adjustment, line_y + gtk_text_view_get_top_margin(target) + within_line);
+    // A selection near the viewport edge can move out of sight as the newly
+    // mapped view wraps. Let GTK validate its layout before locating the mark.
+    if (caret_visible && cursor != bound)
+        gtk_text_view_scroll_mark_onscreen(target, gtk_text_buffer_get_insert(active_buffer()));
 }
 std::function<void()> Editor::remember_selection() {
     auto b = active_buffer();

@@ -290,7 +290,11 @@ static void select_first_preview(Editor &editor) {
 static void check_formula_search(Editor &editor) {
     const std::string latex = R"(p = \langle)";
     const std::string source = "Résumé $x$\n\n$$\n" + latex + " x,y " + R"(\rangle)" + "\n$$\n";
-    editor.load(source, ".");
+    std::string intro;
+    for (int i = 0; i < 25; ++i)
+        intro += "A paragraph before the equation with _emphasis_ and an inline formula $x$.\n\n";
+    auto article = intro + source + intro;
+    editor.load(article, ".");
     editor.jump(0);
     editor.refresh();
     auto settings = gtk_source_search_settings_new();
@@ -307,13 +311,28 @@ static void check_formula_search(Editor &editor) {
     editor.toggle();
     assert(editor.selected_text() == latex && editor.find(search, false));
     editor.toggle();
-    assert(editor.selected_text() == latex && editor.text() == source);
+    assert(editor.selected_text() == latex && editor.text() == article);
     // Find the LaTeX while Write mode has its caret in a different paragraph.
     editor.jump(0);
     editor.refresh();
     editor.toggle();
+    render_frames(100);
     assert(editor.find(search, true));
+    auto caret_on_screen = [&] {
+        auto view = GTK_TEXT_VIEW(editor.active_view());
+        auto tb = editor.active_buffer();
+        GtkTextIter caret;
+        gtk_text_buffer_get_iter_at_mark(tb, &caret, gtk_text_buffer_get_insert(tb));
+        GdkRectangle rect, viewport;
+        gtk_text_view_get_iter_location(view, &caret, &rect);
+        gtk_text_view_get_visible_rect(view, &viewport);
+        return rect.y >= viewport.y && rect.y + rect.height <= viewport.y + viewport.height;
+    };
+    render_frames(400);
+    assert(caret_on_screen());
     editor.toggle();
+    render_frames(400);
+    assert(caret_on_screen());
     assert(gtk_text_buffer_get_selection_bounds(editor.active_buffer(), &start, &end));
     visible = gtk_text_iter_get_visible_text(&start, &end);
     assert(visible == latex);
