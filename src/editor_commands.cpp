@@ -117,7 +117,7 @@ void Editor::format(const std::string &before, const std::string &after, bool pr
         gtk_widget_grab_focus(active_view());
         return;
     }
-    Range range{byte(a), byte(z)};
+    auto range = selection_range();
     auto content = contents.substr(range.a, range.b - range.a);
     std::string opening = before, closing = after;
     if (!content.empty() && !after.empty() && range.a >= int(before.size()) &&
