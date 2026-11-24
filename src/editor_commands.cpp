@@ -160,6 +160,10 @@ void Editor::format(const std::string &before, const std::string &after, bool pr
     refresh();
     a = iter(range.a + opening.size());
     z = iter(range.a + opening.size() + content.size());
+    if (before == "[" && !content.empty() && closing == "](url)") {
+        a = iter(range.a + opening.size() + content.size() + 2);
+        z = iter(range.a + opening.size() + content.size() + 5);
+    }
     gtk_text_buffer_select_range(tb, &z, &a);
     gtk_widget_grab_focus(active_view());
 }
