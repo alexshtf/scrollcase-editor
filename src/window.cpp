@@ -198,6 +198,13 @@ class Window : public std::enable_shared_from_this<Window> {
             gtk_source_search_settings_set_search_text(search_settings,
                                                        gtk_editable_get_text(GTK_EDITABLE(searchentry)));
         });
+        g_signal_connect_swapped(searchbar, "notify::search-mode-enabled", G_CALLBACK(+[](Window *w) {
+            bool visible = gtk_search_bar_get_search_mode(GTK_SEARCH_BAR(w->searchbar));
+            gtk_source_search_context_set_highlight(w->search_context, visible);
+            gtk_source_search_context_set_highlight(w->source_search, visible);
+            if (!visible)
+                gtk_widget_grab_focus(w->editor.active_view());
+        }), this);
         on_signal(searchentry, "next-match", [this] { find(true); });
         on_signal(searchentry, "previous-match", [this] { find(false); });
         on_signal(searchentry, "activate", [this] { find(true); });
