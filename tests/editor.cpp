@@ -292,11 +292,11 @@ static void check_clipboard(Editor &editor) {
     editor.load(document, ".");
     editor.refresh();
     select_first_preview(editor);
-    g_signal_emit_by_name(editor.active_view(), "copy-clipboard");
+    assert(gtk_widget_activate_action(editor.active_view(), "clipboard.copy", nullptr));
     editor.toggle();
     assert(selected(editor.active_buffer()) == "$x^2$");
     editor.jump(document.find("α"));
-    g_signal_emit_by_name(editor.active_view(), "paste-clipboard");
+    assert(gtk_widget_activate_action(editor.active_view(), "clipboard.paste", nullptr));
     render_frames(120);
     assert(editor.text() == "prose $x^2$\n\n~~~tex\n$x^2$α\n~~~");
     editor.undo(false);
@@ -324,6 +324,25 @@ static void check_clipboard(Editor &editor) {
     editor.load("another document", ".");
     render_frames(100);
     assert(editor.text() == "another document");
+
+    editor.load(document, ".");
+    editor.toggle();
+    GtkTextIter start, end;
+    auto source = editor.active_buffer();
+    gtk_text_buffer_get_iter_at_line(source, &start, 3);
+    end = start;
+    gtk_text_iter_forward_char(&end);
+    gtk_text_buffer_select_range(source, &start, &end);
+    assert(gtk_widget_activate_action(editor.active_view(), "clipboard.cut", nullptr));
+    editor.jump(document.find('x'));
+    g_signal_emit_by_name(editor.active_view(), "paste-clipboard");
+    editor.toggle();
+    render_frames(120);
+    assert(editor.text() == "prose $αx^2$\n\n~~~tex\n\n~~~");
+    editor.undo(false);
+    assert(editor.text() == "prose $x^2$\n\n~~~tex\n\n~~~");
+    editor.undo(false);
+    assert(editor.text() == document);
 }
 
 int main(int argc, char **argv) {
