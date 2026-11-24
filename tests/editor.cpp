@@ -287,6 +287,31 @@ static void select_first_preview(Editor &editor) {
     gtk_text_buffer_select_range(buffer, &end, &at);
 }
 
+static void check_formula_search(Editor &editor) {
+    const std::string latex = R"(p = \langle)";
+    const std::string source = "Résumé $x$\n\n$$\n" + latex + " x,y " + R"(\rangle)" + "\n$$\n";
+    editor.load(source, ".");
+    editor.jump(0);
+    editor.refresh();
+    auto settings = gtk_source_search_settings_new();
+    gtk_source_search_settings_set_search_text(settings, latex.c_str());
+    gtk_source_search_settings_set_wrap_around(settings, true);
+    auto search = gtk_source_search_context_new(editor.source_buffer(), settings);
+    assert(editor.find(search, true));
+    assert(editor.selected_text() == latex);
+    GtkTextIter start, end;
+    assert(gtk_text_buffer_get_selection_bounds(editor.active_buffer(), &start, &end));
+    auto visible = gtk_text_iter_get_visible_text(&start, &end);
+    assert(visible == latex);
+    g_free(visible);
+    editor.toggle();
+    assert(editor.selected_text() == latex && editor.find(search, false));
+    editor.toggle();
+    assert(editor.selected_text() == latex && editor.text() == source);
+    g_object_unref(search);
+    g_object_unref(settings);
+}
+
 static void check_clipboard(Editor &editor) {
     const std::string document = "prose $x^2$\n\n~~~tex\nα\n~~~";
     editor.load(document, ".");
@@ -630,6 +655,7 @@ int main(int argc, char **argv) {
     check_picture_resolution();
     check_code_spacing(editor);
     check_code_undo(editor);
+    check_formula_search(editor);
     check_clipboard(editor);
     std::string article;
     for (int i = 0; i < 75; ++i)

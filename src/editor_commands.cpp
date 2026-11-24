@@ -29,6 +29,34 @@ void Editor::undo(bool redo) {
     if (visible.height > 0 && (caret.y < visible.y || caret.y + caret.height > visible.y + visible.height))
         gtk_text_view_scroll_to_mark(tv, gtk_text_buffer_get_insert(tb), .1, false, 0, 0);
 }
+bool Editor::find(GtkSourceSearchContext *source_search, bool forward) {
+    if (changed)
+        refresh();
+    auto tb = active_buffer();
+    GtkTextIter a, b, origin, start, end;
+    gtk_text_buffer_get_selection_bounds(tb, &a, &b);
+    include_previews(a, b);
+    gtk_text_buffer_get_iter_at_offset(history, &origin, source_offset(forward ? b : a));
+    bool found = forward ? gtk_source_search_context_forward(source_search, &origin, &start, &end, nullptr)
+                         : gtk_source_search_context_backward(source_search, &origin, &start, &end, nullptr);
+    if (!found)
+        return false;
+    if (!source) {
+        int first = gtk_text_iter_get_offset(&start), last = gtk_text_iter_get_offset(&end);
+        // Reveal the match before selecting it. An ordinary drag keeps the previous
+        // projection stable, and revealing a formula can move its child anchor.
+        a = from_source_offset(first);
+        gtk_text_buffer_place_cursor(tb, &a);
+        refresh();
+        start = from_source_offset(first);
+        end = from_source_offset(last);
+    }
+    gtk_text_buffer_select_range(tb, &end, &start);
+    gtk_text_view_scroll_to_mark(GTK_TEXT_VIEW(active_view()), gtk_text_buffer_get_selection_bound(tb),
+                                 .1, false, 0, 0);
+    return true;
+}
+
 std::string Editor::selected_text() {
     auto range = selection_range();
     return contents.substr(range.a, range.b - range.a);

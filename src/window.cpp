@@ -796,16 +796,7 @@ class Window : public std::enable_shared_from_this<Window> {
             gtk_widget_grab_focus(searchentry);
     }
     void find(bool forward) {
-        GtkTextIter a, b;
-        auto tb = editor.active_buffer();
-        auto context = editor.source ? source_search : search_context;
-        if (!gtk_text_buffer_get_selection_bounds(tb, &a, &b)) {
-            gtk_text_buffer_get_iter_at_mark(tb, &a, gtk_text_buffer_get_insert(tb));
-            b = a;
-        }
-        GtkTextIter start, end;
-        bool found = forward ? gtk_source_search_context_forward(context, &b, &start, &end, nullptr)
-                             : gtk_source_search_context_backward(context, &a, &start, &end, nullptr);
+        bool found = editor.find(source_search, forward);
         if (found || !*gtk_editable_get_text(GTK_EDITABLE(searchentry))) {
             gtk_widget_remove_css_class(searchentry, "error");
             gtk_widget_set_tooltip_text(searchentry, nullptr);
@@ -814,10 +805,6 @@ class Window : public std::enable_shared_from_this<Window> {
             gtk_widget_set_tooltip_text(searchentry, "No matches");
             gtk_accessible_announce(GTK_ACCESSIBLE(searchentry), "No matches",
                                     GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
-        }
-        if (found) {
-            gtk_text_buffer_select_range(tb, &end, &start);
-            gtk_text_view_scroll_to_iter(GTK_TEXT_VIEW(editor.active_view()), &start, .1, false, 0, 0);
         }
     }
     void clear(GtkWidget *list) {
