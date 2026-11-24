@@ -133,6 +133,20 @@ void Editor::select_lines() {
     select_bytes(lines);
 }
 
+void Editor::duplicate() {
+    auto selection = selection_range();
+    if (selection.a != selection.b) {
+        auto copy = contents.substr(selection.a, selection.b - selection.a);
+        replace({selection.b, selection.b}, copy);
+        select_bytes({selection.b, selection.b + int(copy.size())});
+    } else {
+        auto line = line_range();
+        auto copy = "\n" + contents.substr(line.a, line.b - line.a);
+        replace({line.b, line.b}, copy);
+        select_bytes({selection.a + int(copy.size()), selection.a + int(copy.size())});
+    }
+}
+
 void Editor::format(const std::string &before, const std::string &after, bool prefix) {
     if (changed)
         refresh();

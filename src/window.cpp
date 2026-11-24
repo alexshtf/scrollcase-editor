@@ -243,6 +243,7 @@ class Window : public std::enable_shared_from_this<Window> {
         const char *redo_keys[] = {"<Control><Shift>z", "<Control>y", nullptr};
         gtk_application_set_accels_for_action(app, "win.redo", redo_keys);
         action(section, "Select Lines", "select-lines", "<Control>l", [this] { editor.select_lines(); });
+        action(section, "Duplicate", "duplicate", "<Control><Shift>d", [this] { editor.duplicate(); });
         action(section, "Next Match", "find-next", "F3", [this] { repeat_find(true); });
         action(section, "Previous Match", "find-previous", "<Shift>F3", [this] { repeat_find(false); });
         action(section, "Find…", "find", "<Control>f", [this] {

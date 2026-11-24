@@ -44,6 +44,7 @@ class Editor {
         return code_family;
     }
     void select_lines();
+    void duplicate();
     void jump(int byte);
     std::string selected_text();
     std::function<void()> remember_selection();
