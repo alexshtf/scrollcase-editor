@@ -463,7 +463,7 @@ int main(int argc, char **argv) {
     assert(std::string(gtk_string_object_get_string(GTK_STRING_OBJECT(
                gtk_drop_down_get_selected_item(GTK_DROP_DOWN(editor.languages))))) == "Python");
     editor.load("~~~python title=example", ".");
-    editor.jump(22);
+    editor.jump(editor.text().size());
     assert(editor.enter() && editor.text() == "~~~python title=example\n\n~~~");
     editor.load("one\n  \ntwo", ".");
     editor.jump(6);
