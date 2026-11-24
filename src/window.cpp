@@ -240,6 +240,8 @@ class Window : public std::enable_shared_from_this<Window> {
         section = g_menu_new();
         action(section, "Undo", "undo", "<Control>z", [this] { editor.undo(false); });
         action(section, "Redo", "redo", "<Control><Shift>z", [this] { editor.undo(true); });
+        const char *redo_keys[] = {"<Control><Shift>z", "<Control>y", nullptr};
+        gtk_application_set_accels_for_action(app, "win.redo", redo_keys);
         action(section, "Next Match", "find-next", "F3", [this] { repeat_find(true); });
         action(section, "Previous Match", "find-previous", "<Shift>F3", [this] { repeat_find(false); });
         action(section, "Find…", "find", "<Control>f", [this] {
