@@ -180,6 +180,10 @@ class Window : public std::enable_shared_from_this<Window> {
         auto line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
         searchbar = gtk_search_bar_new();
         gtk_search_bar_set_child(GTK_SEARCH_BAR(searchbar), line);
+        // Finish revealing before the user starts typing. A later focus grab
+        // by the bar can select and overwrite the first part of the query.
+        if (auto reveal = gtk_widget_get_ancestor(line, GTK_TYPE_REVEALER))
+            gtk_revealer_set_transition_duration(GTK_REVEALER(reveal), 0);
         gtk_search_bar_set_show_close_button(GTK_SEARCH_BAR(searchbar), true);
         searchentry = gtk_search_entry_new();
         gtk_box_append(GTK_BOX(line), searchentry);
