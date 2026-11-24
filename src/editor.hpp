@@ -43,6 +43,7 @@ class Editor {
     const std::string &code_font() const {
         return code_family;
     }
+    void select_lines();
     void jump(int byte);
     std::string selected_text();
     std::function<void()> remember_selection();
@@ -91,6 +92,8 @@ class Editor {
     bool replacing = false;
     void include_previews(GtkTextIter &a, GtkTextIter &b) const;
     Range selection_range();
+    Range line_range();
+    void select_bytes(Range range);
     void copy(bool cut);
     void paste();
     std::shared_ptr<int> document_session = std::make_shared<int>(0);

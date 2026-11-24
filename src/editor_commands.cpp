@@ -103,6 +103,36 @@ static size_t longest_backticks(const std::string &text) {
     return longest;
 }
 
+Range Editor::line_range() {
+    auto selection = selection_range();
+    int a = selection.a;
+    while (a > 0 && contents[a - 1] != '\n')
+        --a;
+    int b = selection.b;
+    if (b > selection.a && contents[b - 1] == '\n')
+        --b;
+    else
+        while (b < int(contents.size()) && contents[b] != '\n')
+            ++b;
+    return {a, b};
+}
+
+void Editor::select_bytes(Range range) {
+    if (changed)
+        refresh();
+    auto a = iter(range.a), b = iter(range.b);
+    gtk_text_buffer_select_range(active_buffer(), &b, &a);
+    gtk_widget_grab_focus(active_view());
+    gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(active_view()), gtk_text_buffer_get_insert(active_buffer()));
+}
+
+void Editor::select_lines() {
+    auto lines = line_range();
+    if (lines.b < int(contents.size()))
+        ++lines.b;
+    select_bytes(lines);
+}
+
 void Editor::format(const std::string &before, const std::string &after, bool prefix) {
     if (changed)
         refresh();

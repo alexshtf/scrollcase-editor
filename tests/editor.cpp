@@ -532,6 +532,10 @@ int main(int argc, char **argv) {
     editor.load("", ".");
     editor.format("\n$$\n", "\n$$\n");
     assert(editor.text() == "$$\n\n$$");
+    editor.load("first\nαβ\nlast", ".");
+    editor.jump(8);
+    editor.select_lines();
+    assert(editor.selected_text() == "αβ\n");
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);
