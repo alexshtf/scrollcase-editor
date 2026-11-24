@@ -526,6 +526,10 @@ void Editor::toggle() {
     gtk_text_buffer_get_iter_at_mark(old, &ins, gtk_text_buffer_get_insert(old));
     gtk_text_buffer_get_iter_at_mark(old, &sel, gtk_text_buffer_get_selection_bound(old));
     gtk_text_view_get_visible_rect(old_view, &visible);
+    GdkRectangle old_caret;
+    gtk_text_view_get_iter_location(old_view, &ins, &old_caret);
+    bool caret_visible = old_caret.y < visible.y + visible.height &&
+                         old_caret.y + old_caret.height > visible.y;
     int old_y;
     gtk_text_view_get_line_at_y(old_view, &top, visible.y, &old_y);
     int cursor = source_offset(ins), bound = source_offset(sel), first = source_offset(top);
@@ -547,11 +551,16 @@ void Editor::toggle() {
         projection_stale = false;
         refreshing = false;
     }
+    if (!source) {
+        // Source selections can refer to text hidden by the last Write caret.
+        // Reveal it before mapping the selection around the rebuilt anchors.
+        ins = from_source_offset(cursor);
+        gtk_text_buffer_place_cursor(active_buffer(), &ins);
+        refresh();
+    }
     ins = from_source_offset(cursor);
     sel = from_source_offset(bound);
     gtk_text_buffer_select_range(active_buffer(), &ins, &sel);
-    if (!source)
-        refresh();
     gtk_widget_set_visible(languages, !source && active_code >= 0);
     gtk_stack_set_visible_child_name(GTK_STACK(stack), source ? "source" : "write");
     gtk_widget_grab_focus(active_view());
@@ -563,7 +572,16 @@ void Editor::toggle() {
     // its frame clock when the user switches again before the animation ends.
     int within_line = std::min(visible.y - old_y, std::max(0, height - 1));
     auto adjustment = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(target));
-    gtk_adjustment_set_value(adjustment, line_y + gtk_text_view_get_top_margin(target) + within_line);
+    double scroll = line_y + gtk_text_view_get_top_margin(target) + within_line;
+    if (caret_visible && visible.height > 0) {
+        GdkRectangle caret;
+        gtk_text_view_get_iter_location(target, &ins, &caret);
+        // Folding and wrapping can put the same on-screen selection below the
+        // restored viewport. Scroll only as far as needed to keep it visible.
+        scroll = std::clamp(scroll, double(caret.y + std::min(caret.height, visible.height) - visible.height),
+                            double(caret.y));
+    }
+    gtk_adjustment_set_value(adjustment, scroll);
 }
 std::function<void()> Editor::remember_selection() {
     auto b = active_buffer();

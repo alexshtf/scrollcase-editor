@@ -308,6 +308,16 @@ static void check_formula_search(Editor &editor) {
     assert(editor.selected_text() == latex && editor.find(search, false));
     editor.toggle();
     assert(editor.selected_text() == latex && editor.text() == source);
+    // Find the LaTeX while Write mode has its caret in a different paragraph.
+    editor.jump(0);
+    editor.refresh();
+    editor.toggle();
+    assert(editor.find(search, true));
+    editor.toggle();
+    assert(gtk_text_buffer_get_selection_bounds(editor.active_buffer(), &start, &end));
+    visible = gtk_text_iter_get_visible_text(&start, &end);
+    assert(visible == latex);
+    g_free(visible);
     g_object_unref(search);
     g_object_unref(settings);
 }
