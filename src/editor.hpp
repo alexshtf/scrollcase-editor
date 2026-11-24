@@ -89,6 +89,8 @@ class Editor {
     void edit_cell(GtkWidget *, Range, double, double);
     Range selection_range();
     void copy(bool cut);
+    void paste();
+    std::shared_ptr<int> document_session = std::make_shared<int>(0);
     int source_offset(GtkTextIter) const;
     std::vector<int> offsets;
     std::vector<std::string> language_ids;

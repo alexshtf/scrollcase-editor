@@ -38,6 +38,46 @@ void Editor::copy(bool cut) {
     if (cut)
         replace(range, "");
 }
+void Editor::paste() {
+    auto target = selection_range();
+    struct Request {
+        Editor *editor;
+        std::weak_ptr<int> session;
+        GtkTextBuffer *buffer;
+        GtkTextMark *start, *end;
+        ~Request() {
+            gtk_text_buffer_delete_mark(buffer, start);
+            gtk_text_buffer_delete_mark(buffer, end);
+            g_object_unref(buffer);
+        }
+    };
+    auto bookmark = [&](int byte, bool left) {
+        GtkTextIter at;
+        auto offset = std::lower_bound(offsets.begin(), offsets.end(), byte) - offsets.begin();
+        gtk_text_buffer_get_iter_at_offset(history, &at, offset);
+        return gtk_text_buffer_create_mark(history, nullptr, &at, left);
+    };
+    auto request = new Request{this, document_session, GTK_TEXT_BUFFER(g_object_ref(history)),
+                               bookmark(target.a, false), bookmark(target.b, target.a != target.b)};
+    gdk_clipboard_read_text_async(gtk_widget_get_clipboard(active_view()), nullptr,
+        +[](GObject *object, GAsyncResult *result, gpointer data) {
+            std::unique_ptr<Request> request(static_cast<Request *>(data));
+            auto text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(object), result, nullptr);
+            if (text && *text && !request->session.expired()) {
+                auto e = request->editor;
+                if (e->changed)
+                    e->refresh();
+                auto position = [&](GtkTextMark *mark) {
+                    GtkTextIter at;
+                    gtk_text_buffer_get_iter_at_mark(request->buffer, &at, mark);
+                    return e->byte(at);
+                };
+                int start = position(request->start);
+                e->replace({start, std::max(start, position(request->end))}, text);
+            }
+            g_free(text);
+        }, request);
+}
 void Editor::format(const std::string &before, const std::string &after, bool prefix) {
     if (changed)
         refresh();
