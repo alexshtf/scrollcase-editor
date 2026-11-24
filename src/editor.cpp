@@ -97,7 +97,7 @@ Editor::Editor() {
     // GTK child anchors participate in buffer mutations. Keep a text-only
     // undo buffer so switching previews never becomes a user undo step.
     history = GTK_TEXT_BUFFER(gtk_source_buffer_new(nullptr));
-    source_view = gtk_source_view_new_with_buffer(GTK_SOURCE_BUFFER(history));
+    source_view = gtk_source_view_new();
     gtk_widget_add_css_class(source_view, "scrollcase-editor-source");
     g_signal_connect(source_view, "map", G_CALLBACK(+[](GtkWidget *widget, gpointer) {
         gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(widget), GTK_WRAP_WORD_CHAR);
@@ -187,7 +187,7 @@ Editor::Editor() {
                          auto e = static_cast<Editor *>(data);
                          if (e->refreshing)
                              return;
-                         if (!e->changed && !e->replacing)
+                         if (!e->replacing)
                              e->include_previews(*from, *to);
                          int a = e->source_offset(*from);
                          int z = e->source_offset(*to);
@@ -543,6 +543,9 @@ void Editor::toggle() {
         bound = char_offset(backwards ? range.b : range.a);
     }
     source = !source;
+    // Only the visible Source view should publish history's selection to PRIMARY.
+    // Otherwise mirroring the selection for undo clears it in Write before GTK types.
+    gtk_text_view_set_buffer(GTK_TEXT_VIEW(source_view), source ? history : nullptr);
     if (source && !gtk_source_buffer_get_language(GTK_SOURCE_BUFFER(history)))
         gtk_source_buffer_set_language(GTK_SOURCE_BUFFER(history), language("markdown"));
     if (!source && projection_stale) {

@@ -299,18 +299,23 @@ struct AnchorInfo {
     std::string key;
     Range range;
     GtkWidget *area;
+    GtkTextMark *start = nullptr, *end = nullptr;
 };
 void Editor::include_previews(GtkTextIter &a, GtkTextIter &b) const {
     if (gtk_text_iter_compare(&a, &b) >= 0 || source)
         return;
     auto first = a, last = b;
     for (auto anchor : anchors) {
+        if (gtk_text_child_anchor_get_deleted(anchor))
+            continue;
         GtkTextIter at;
         gtk_text_buffer_get_iter_at_child_anchor(active_buffer(), &at, anchor);
         if (!gtk_text_iter_in_range(&at, &first, &last))
             continue;
         auto info = static_cast<AnchorInfo *>(g_object_get_data(G_OBJECT(anchor), "preview"));
-        auto start = iter(info->range.a), end = iter(info->range.b);
+        GtkTextIter start, end;
+        gtk_text_buffer_get_iter_at_mark(active_buffer(), &start, info->start);
+        gtk_text_buffer_get_iter_at_mark(active_buffer(), &end, info->end);
         if (gtk_text_iter_compare(&start, &a) < 0)
             a = start;
         if (gtk_text_iter_compare(&end, &b) > 0)
@@ -325,6 +330,13 @@ Range Editor::selection_range() {
     include_previews(a, b);
     return {byte(a), byte(b)};
 }
+static void release_anchor(GtkTextBuffer *buffer, GtkTextChildAnchor *anchor) {
+    auto info = static_cast<AnchorInfo *>(g_object_get_data(G_OBJECT(anchor), "preview"));
+    gtk_text_buffer_delete_mark(buffer, info->start);
+    gtk_text_buffer_delete_mark(buffer, info->end);
+    g_object_unref(anchor);
+}
+
 static void size_preview(GtkWidget *area, const Visual &image, bool display, int available, int zoom) {
     double scale = std::min(zoom / 100., double(available) / std::max(1, image.width));
     if (image.texture) {
@@ -348,7 +360,7 @@ void Editor::index_anchors() {
     std::vector<std::pair<int, GtkTextChildAnchor *>> ordered;
     for (auto a : anchors) {
         if (gtk_text_child_anchor_get_deleted(a)) {
-            g_object_unref(a);
+            release_anchor(tb, a);
             continue;
         }
         GtkTextIter at;
@@ -400,6 +412,26 @@ void Editor::reconcile(std::vector<Preview> &previews) {
         mount(*it->second);
     if (!desired.empty())
         index_anchors();
+    // These marks follow edits even between a keystroke and the next reparse.
+    // Insertions at either edge belong outside the preview's Markdown.
+    for (auto anchor : anchors) {
+        auto info = static_cast<AnchorInfo *>(g_object_get_data(G_OBJECT(anchor), "preview"));
+        auto start = iter(info->range.a), end = iter(info->range.b);
+        while (gtk_text_iter_get_child_anchor(&start))
+            gtk_text_iter_forward_char(&start);
+        auto track = [&](GtkTextMark *&mark, const GtkTextIter &at, bool left_gravity) {
+            if (!mark) {
+                mark = gtk_text_buffer_create_mark(tb, nullptr, &at, left_gravity);
+                return;
+            }
+            GtkTextIter old;
+            gtk_text_buffer_get_iter_at_mark(tb, &old, mark);
+            if (!gtk_text_iter_equal(&old, &at))
+                gtk_text_buffer_move_mark(tb, mark, &at);
+        };
+        track(info->start, start, false);
+        track(info->end, end, true);
+    }
 }
 void Editor::clear_anchors() {
     auto tb = GTK_TEXT_BUFFER(buffer);
@@ -411,7 +443,7 @@ void Editor::clear_anchors() {
             gtk_text_iter_forward_char(&b);
             gtk_text_buffer_delete(tb, &a, &b);
         }
-        g_object_unref(anchor);
+        release_anchor(tb, anchor);
     }
     anchors.clear();
     anchor_bytes.clear();

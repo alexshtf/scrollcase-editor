@@ -276,7 +276,7 @@ static void check_code_undo(Editor &editor) {
 
 // The preview inserts GTK child anchors among editable UTF-8 characters.
 // Exercise the source-offset mapping and history through public editing commands.
-static void select_first_preview(Editor &editor) {
+static void select_first_preview(Editor &editor, bool backward = false) {
     auto buffer = editor.active_buffer();
     GtkTextIter at;
     gtk_text_buffer_get_start_iter(buffer, &at);
@@ -284,7 +284,7 @@ static void select_first_preview(Editor &editor) {
         assert(gtk_text_iter_forward_char(&at));
     auto end = at;
     gtk_text_iter_forward_char(&end);
-    gtk_text_buffer_select_range(buffer, &end, &at);
+    gtk_text_buffer_select_range(buffer, backward ? &at : &end, backward ? &end : &at);
 }
 
 static void check_formula_search(Editor &editor) {
@@ -339,6 +339,84 @@ static void check_formula_search(Editor &editor) {
     g_free(visible);
     g_object_unref(search);
     g_object_unref(settings);
+}
+
+// Exercise the same commit handler as typing, including GTK's selection deletion.
+static void type_text(Editor &editor, const char *text) {
+    auto controllers = gtk_widget_observe_controllers(editor.active_view());
+    bool committed = false;
+    for (guint i = 0; !committed && i < g_list_model_get_n_items(controllers); ++i) {
+        auto controller = g_list_model_get_item(controllers, i);
+        if (GTK_IS_EVENT_CONTROLLER_KEY(controller)) {
+            auto im = gtk_event_controller_key_get_im_context(GTK_EVENT_CONTROLLER_KEY(controller));
+            if (im) {
+                g_signal_emit_by_name(im, "commit", text);
+                committed = true;
+            }
+        }
+        g_object_unref(controller);
+    }
+    g_object_unref(controllers);
+    assert(committed);
+}
+
+static void check_typing_over_selection(Editor &editor) {
+    const std::string document = "café before $x$ and `code`\n\n~~~cpp\nα + β\n~~~\nafter";
+    auto check_text = [&](const std::string &expected) {
+        assert(editor.text() == expected);
+        auto buffer = editor.active_buffer();
+        GtkTextIter start, end;
+        gtk_text_buffer_get_bounds(buffer, &start, &end);
+        auto projected = gtk_text_buffer_get_text(buffer, &start, &end, true);
+        assert(expected == projected);
+        g_free(projected);
+    };
+    auto select = [&](const char *needle, bool backward) {
+        auto buffer = editor.active_buffer();
+        GtkTextIter start, a, b;
+        gtk_text_buffer_get_start_iter(buffer, &start);
+        assert(gtk_text_iter_forward_search(&start, needle, GTK_TEXT_SEARCH_TEXT_ONLY, &a, &b, nullptr));
+        gtk_text_buffer_select_range(buffer, backward ? &a : &b, backward ? &b : &a);
+    };
+    for (bool source : {true, false}) {
+        editor.toggle();
+        assert(editor.source == source);
+        for (auto needle : {"before", "x", "od", "fore $x$ and `code`\n\n~~~cpp\nα", "α + β",
+                            "after", document.c_str()}) {
+            for (bool backward : {false, true}) {
+                editor.load(document, ".");
+                editor.jump(document.find(needle));
+                editor.refresh();
+                select(needle, backward);
+                type_text(editor, "λé");
+                assert(!gtk_text_buffer_get_has_selection(editor.active_buffer()));
+                type_text(editor, "!");
+                auto expected = document;
+                expected.replace(expected.find(needle), std::string(needle).size(), "λé!");
+                check_text(expected);
+            }
+        }
+    }
+    // Selecting just the widget, in either direction, covers its hidden Markdown.
+    // A preceding edit can move the widget before the queued reparse runs.
+    for (auto object : {"$x^2$", "$$\nα + β\n$$", "| A | B |\n|---|---|\n| x | y |"}) {
+        std::string original = "intro\n\n" + std::string(object) + "\n\nafter $z$";
+        for (bool pending_edit : {false, true}) {
+            editor.load(original, ".");
+            editor.refresh();
+            if (pending_edit)
+                type_text(editor, "é");
+            select_first_preview(editor, pending_edit);
+            type_text(editor, "λ");
+            std::string expected = pending_edit ? "éintro" : "intro";
+            expected += "\n\nλ\n\nafter $z$";
+            check_text(expected);
+            editor.undo(false);
+            check_text(pending_edit ? "é" + original : original);
+            editor.undo(true);
+            check_text(expected);
+        }
+    }
 }
 
 static void check_clipboard(Editor &editor) {
@@ -672,6 +750,7 @@ int main(int argc, char **argv) {
     gtk_window_set_default_size(GTK_WINDOW(win), 800, 500);
     gtk_window_present(GTK_WINDOW(win));
     render_frames(50);
+    check_typing_over_selection(editor);
     std::string long_item = "-";
     for (int i = 0; i < 10000; ++i)
         long_item += " word";

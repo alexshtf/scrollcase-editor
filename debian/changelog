@@ -1,3 +1,10 @@
+scrollcase-editor (0.2.3) unstable; urgency=medium
+
+  * Fix typing over selections in Write mode, including selections that
+    cross rendered formulas, tables and code blocks.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Tue, 24 Nov 2026 20:13:36 +0200
+
 scrollcase-editor (0.2.2) unstable; urgency=medium
 
   * Find LaTeX in folded equations and reveal the matching Markdown.
