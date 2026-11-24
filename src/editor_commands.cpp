@@ -150,6 +150,12 @@ void Editor::format(const std::string &before, const std::string &after, bool pr
         opening.clear();
         closing.clear();
     }
+    if (!opening.empty() && opening.front() == '\n' &&
+        (range.a == 0 || contents[range.a - 1] == '\n'))
+        opening.erase(0, 1);
+    if (!closing.empty() && closing.back() == '\n' &&
+        (range.b == int(contents.size()) || contents[range.b] == '\n'))
+        closing.pop_back();
     replace(range, opening + content + closing);
     refresh();
     a = iter(range.a + opening.size());

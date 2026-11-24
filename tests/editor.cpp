@@ -479,6 +479,9 @@ int main(int argc, char **argv) {
     assert(editor.text() == "``a`b``");
     editor.format("`", "`");
     assert(editor.text() == "a`b");
+    editor.load("", ".");
+    editor.format("\n$$\n", "\n$$\n");
+    assert(editor.text() == "$$\n\n$$");
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);
