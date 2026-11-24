@@ -158,7 +158,7 @@ static void check_math_layout() {
 }
 
 static void check_picture_resolution() {
-    char *tmp = g_dir_make_tmp("folio-picture-XXXXXX", nullptr);
+    char *tmp = g_dir_make_tmp("scrollcase-editor-picture-XXXXXX", nullptr);
     assert(tmp);
     std::filesystem::path dir(tmp);
     g_free(tmp);
@@ -583,7 +583,7 @@ int main(int argc, char **argv) {
     render_frames(60);
     assert(font_at(editor.active_view()).find("Liberation Mono") != std::string::npos);
     gtk_window_destroy(GTK_WINDOW(win));
-    auto app = gtk_application_new("io.github.folio.WindowRegression", G_APPLICATION_NON_UNIQUE);
+    auto app = gtk_application_new("io.github.alexshtf.Scrollcase.WindowRegression", G_APPLICATION_NON_UNIQUE);
     connect_editor_window(app);
     assert(g_application_register(G_APPLICATION(app), nullptr, nullptr));
     for (int i = 0; i < 2; ++i) {

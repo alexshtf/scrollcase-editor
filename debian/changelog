@@ -1,3 +1,9 @@
+scrollcase-editor (0.2.0) unstable; urgency=medium
+
+  * Rename Folio to Scrollcase and install the Scrollcase application icon.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Tue, 24 Nov 2026 09:20:00 +0200
+
 folio (0.1.0) unstable; urgency=medium
 
   * Initial binary package with the GNOME launcher and MicroTeX resources.

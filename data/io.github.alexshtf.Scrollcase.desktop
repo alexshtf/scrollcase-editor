@@ -1,11 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=Folio
+Name=Scrollcase
 GenericName=Markdown Editor
 Comment=Write Markdown with inline equations and live formatting
-Icon=accessories-text-editor
-Exec=folio %F
+Icon=io.github.alexshtf.Scrollcase
+Exec=scrollcase-editor %F
 Terminal=false
 Categories=GNOME;GTK;Utility;TextEditor;
 MimeType=text/markdown;text/x-markdown;
 StartupNotify=true
+StartupWMClass=scrollcase-editor

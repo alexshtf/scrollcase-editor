@@ -1,10 +1,16 @@
 #include "fonts.hpp"
 
 FontPreferences::FontPreferences(Editor &editor)
-    : editor(editor), file(std::filesystem::path(g_get_user_config_dir()) / "folio" / "preferences.ini"),
+    : editor(editor), file(std::filesystem::path(g_get_user_config_dir()) / "scrollcase-editor" / "preferences.ini"),
       settings(g_key_file_new()) {
-    if (!g_key_file_load_from_file(settings, file.c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr))
-        return;
+    GError *error = nullptr;
+    if (!g_key_file_load_from_file(settings, file.c_str(), G_KEY_FILE_KEEP_COMMENTS, &error)) {
+        bool missing = g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT);
+        g_clear_error(&error);
+        auto legacy = file.parent_path().parent_path() / "folio" / "preferences.ini";
+        if (!missing || !g_key_file_load_from_file(settings, legacy.c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr))
+            return;
+    }
     auto read = [&](const char *key, const std::string &fallback) {
         char *value = g_key_file_get_string(settings, "Fonts", key, nullptr);
         std::string result = value && *value ? value : fallback;

@@ -1,6 +1,6 @@
-# How Folio edits a document
+# How Scrollcase edits a document
 
-Open a file containing `café $x^2$`. Write mode can replace the equation on screen, Source mode can edit its delimiters, and saving either view must produce the same Markdown. Folio keeps a text-only GtkSourceBuffer called `history` for that purpose. The Write view has a second buffer with the same Markdown plus GTK child anchors. The parser describes how to present the text. Saving reads the text directly from `Editor::text()`.
+Open a file containing `café $x^2$`. Write mode can replace the equation on screen, Source mode can edit its delimiters, and saving either view must produce the same Markdown. Scrollcase keeps a text-only GtkSourceBuffer called `history` for that purpose. The Write view has a second buffer with the same Markdown plus GTK child anchors. The parser describes how to present the text. Saving reads the text directly from `Editor::text()`.
 
 ## Source map
 

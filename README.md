@@ -1,13 +1,13 @@
-# Folio
+# Scrollcase
 
-Folio is a native GNOME Markdown editor written in C++17 with GTK 4 and GtkSourceView 5. Write in a single document, click an equation to edit its LaTeX, and move the caret back into the prose to typeset it. Source mode uses the same document and undo history.
+Scrollcase is a native GNOME Markdown editor written in C++17 with GTK 4 and GtkSourceView 5. Write in a single document, click an equation to edit its LaTeX, and move the caret back into the prose to typeset it. Source mode uses the same document and undo history.
 
 ## Run
 
-From a built checkout, run `./build/folio`. A directory opens in the Files sidebar. Pass a second argument to open a document in that workspace.
+From a built checkout, run `./build/scrollcase-editor`. A directory opens in the Files sidebar. Pass a second argument to open a document in that workspace.
 
 ```sh
-./build/folio ~/git/alexshtf.github.io ~/git/alexshtf.github.io/_posts/2026-11-02-PartialMin.md
+./build/scrollcase-editor ~/git/alexshtf.github.io ~/git/alexshtf.github.io/_posts/2026-11-02-PartialMin.md
 ```
 
 ## Build on Ubuntu 26.04
@@ -19,13 +19,13 @@ sudo apt install build-essential git pkg-config libgtk-4-dev libgtksourceview-5-
 make -j8
 ```
 
-The first build fetches a pinned revision of MicroTeX. The build keeps its math fonts and resources beside the executable. For a GNOME application-menu entry, run `make install`. The default installation prefix is `~/.local`. The desktop launcher uses the `folio` executable on your PATH.
+The first build fetches a pinned revision of MicroTeX. The build keeps its math fonts and resources beside the executable. For a GNOME application-menu entry, run `make install`. The default installation prefix is `~/.local`. The desktop launcher uses the `scrollcase-editor` executable on your PATH.
 
 ## Build a Debian package
 
-Run `make deb` from the checkout. This uses `dpkg-dev` and the build dependencies above and prints the path to `build/folio_<version>_<architecture>.deb`. Building the package runs as your regular user. The package includes the GNOME launcher and the math fonts and declares the runtime libraries detected on the build system.
+Run `make deb` from the checkout. This uses `dpkg-dev` and the build dependencies above and prints the path to `build/scrollcase-editor_<version>_<architecture>.deb`. Building the package runs as your regular user. The package includes the GNOME launcher and the math fonts and declares the runtime libraries detected on the build system.
 
-To install it, pass the printed path to `sudo apt install`, for example `sudo apt install ./build/folio_0.1.0_amd64.deb`. Set the version for a new release in `debian/changelog`.
+To install it, pass the printed path to `sudo apt install`, for example `sudo apt install ./build/scrollcase-editor_0.2.0_amd64.deb`. Set the version for a new release in `debian/changelog`.
 
 ## Editing
 
@@ -45,9 +45,9 @@ To install it, pass the printed path to `sudo apt install`, for example `sudo ap
 
 The menu includes formatting commands, find, and file operations. **Ctrl+/** toggles source mode, **F9** toggles the sidebar, **Ctrl+O** opens a file, **Ctrl+Shift+O** opens a folder, and **Ctrl+S** saves. **Ctrl+Z** and **Ctrl+Shift+Z** undo and redo. **Ctrl++** (or **Ctrl+=**) and **Ctrl+-** zoom the editor in and out. **Ctrl+0** restores 100%. The same controls are available in the status bar.
 
-Choose **Fonts…** in the main menu to set the writing font and the monospace font for code and Source mode. Folio remembers both choices between sessions. Write mode folds one optional blank line on each side of a fenced code block or a standalone double-dollar equation, including inside block quotes. Blank lines within code keep their height. Source mode shows the original spacing and quote markers.
+Choose **Fonts…** in the main menu to set the writing font and the monospace font for code and Source mode. Scrollcase remembers both choices between sessions. Write mode folds one optional blank line on each side of a fenced code block or a standalone double-dollar equation, including inside block quotes. Blank lines within code keep their height. Source mode shows the original spacing and quote markers.
 
-Folio parses CommonMark and GitHub Flavored Markdown with cmark-gfm, including tables, task lists, strikethrough and autolinks. It additionally recognizes YAML front matter, footnotes and math. Local image previews support relative paths and literal Jekyll asset paths using `absolute_url` or `relative_url`. Raw HTML, other template expressions and remote images remain editable as source. MicroTeX supports math notation and environments, including aligned equations, matrices and fractions. Formulas it cannot typeset stay visible as LaTeX.
+Scrollcase parses CommonMark and GitHub Flavored Markdown with cmark-gfm, including tables, task lists, strikethrough and autolinks. It additionally recognizes YAML front matter, footnotes and math. Local image previews support relative paths and literal Jekyll asset paths using `absolute_url` or `relative_url`. Raw HTML, other template expressions and remote images remain editable as source. MicroTeX supports math notation and environments, including aligned equations, matrices and fractions. Formulas it cannot typeset stay visible as LaTeX.
 
 Files are saved as UTF-8 Markdown. The editor preserves a UTF-8 byte-order mark and handles LF, CRLF, CR, and mixed line endings. It prompts before discarding unsaved edits and checks the loaded file revision when replacing it on disk.
 

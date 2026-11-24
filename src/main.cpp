@@ -4,21 +4,27 @@
 
 namespace fs = std::filesystem;
 int main(int argc, char **argv) {
-    auto app = gtk_application_new("io.github.folio.Markdown", G_APPLICATION_HANDLES_OPEN);
-    g_set_application_name("Folio");
-    g_signal_connect(app, "startup", G_CALLBACK(+[](GtkApplication *, gpointer) {
+    auto app = gtk_application_new("io.github.alexshtf.Scrollcase", G_APPLICATION_HANDLES_OPEN);
+    g_set_application_name("Scrollcase");
+    g_signal_connect(app, "startup", G_CALLBACK(+[](GtkApplication *app, gpointer) {
                          std::error_code ec;
                          auto exe = fs::read_symlink("/proc/self/exe", ec);
+                         auto prefix = exe.parent_path().parent_path();
                          auto res = exe.parent_path() / "MicroTeX/res";
-                         if (!fs::exists(res / ".clatexmath-res_root"))
-                             res = exe.parent_path().parent_path() / "share/folio";
+                         auto icons = prefix / "data/icons";
+                         if (!fs::exists(res / ".clatexmath-res_root")) {
+                             res = prefix / "share/scrollcase-editor";
+                             icons = prefix / "share/icons";
+                         }
                          if (!fs::exists(res / ".clatexmath-res_root"))
                              g_error("Cannot find the installed MicroTeX fonts and resources");
+                         auto theme = gtk_icon_theme_get_for_display(gdk_display_get_default());
+                         gtk_icon_theme_add_search_path(theme, icons.c_str());
+                         gtk_window_set_default_icon_name(g_application_get_application_id(G_APPLICATION(app)));
                          init_math(res.string());
                          auto css = gtk_css_provider_new();
                          gtk_css_provider_load_from_string(css, R"CSS(
-.folio headerbar {background:mix(@theme_bg_color,@theme_base_color,.72);border-bottom:1px solid alpha(@theme_fg_color,.12);box-shadow:none;padding:4px 10px;}
-.emblem {background:#315e54;color:#f7f6e9;border-radius:8px;padding:7px;}
+.scrollcase-editor headerbar {background:mix(@theme_bg_color,@theme_base_color,.72);border-bottom:1px solid alpha(@theme_fg_color,.12);box-shadow:none;padding:4px 10px;}
 .brand {font-family:Lato,sans-serif;font-weight:800;font-size:18px;letter-spacing:-.5px;margin-right:7px;}
 .breadcrumb,.file-date {font-size:11px;color:alpha(@theme_fg_color,.65);}
 .segments,.rail-tabs {background:alpha(@theme_fg_color,.065);border-radius:8px;padding:3px;}

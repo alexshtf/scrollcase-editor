@@ -78,7 +78,7 @@ static std::string buffer_text(GtkTextBuffer *buffer) {
 
 int main() {
     gtk_init();
-    auto dir = g_dir_make_tmp("folio-rename-XXXXXX", nullptr);
+    auto dir = g_dir_make_tmp("scrollcase-editor-rename-XXXXXX", nullptr);
     assert(dir);
     fs::path root(dir);
     g_free(dir);
@@ -87,7 +87,7 @@ int main() {
     std::ofstream(original) << disk;
     std::ofstream(other) << "other\n";
     auto app =
-        gtk_application_new("io.github.folio.FilesRegression",
+        gtk_application_new("io.github.alexshtf.Scrollcase.FilesRegression",
                             GApplicationFlags(G_APPLICATION_NON_UNIQUE | G_APPLICATION_HANDLES_OPEN));
     connect_editor_window(app);
     assert(g_application_register(G_APPLICATION(app), nullptr, nullptr));
@@ -128,11 +128,11 @@ int main() {
     rename_to(main, original, "Café.markdown");
     rename_to(main, other, "Spare");
     assert(!fs::exists(other) && read(root / "Spare.md") == "other\n");
-    assert(g_strcmp0(gtk_window_get_title(main), "Café.markdown • — Folio") == 0);
+    assert(g_strcmp0(gtk_window_get_title(main), "Café.markdown • — Scrollcase") == 0);
     rename_to(main, original, "Résumé");
     auto renamed = root / "Résumé.markdown";
     assert(!fs::exists(original) && read(renamed) == disk);
-    assert(g_strcmp0(gtk_window_get_title(main), "Résumé.markdown • — Folio") == 0);
+    assert(g_strcmp0(gtk_window_get_title(main), "Résumé.markdown • — Scrollcase") == 0);
     assert(gtk_text_buffer_get_selection_bounds(buffer, &a, &b));
     assert(gtk_text_iter_get_offset(&a) == 2 && gtk_text_iter_get_offset(&b) == 5);
     command("win.undo");
@@ -164,7 +164,7 @@ int main() {
     rename_to(main, renamed, "Final.md");
     command("win.save");
     assert(read(root / "Final.md") == "external version" && buffer_text(buffer) == unsaved);
-    assert(g_strcmp0(gtk_window_get_title(main), "Final.md • — Folio") == 0);
+    assert(g_strcmp0(gtk_window_get_title(main), "Final.md • — Scrollcase") == 0);
     gtk_window_destroy(main);
     settle();
     g_object_unref(app);

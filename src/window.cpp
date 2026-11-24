@@ -50,7 +50,7 @@ class Window : public std::enable_shared_from_this<Window> {
     explicit Window(GtkApplication *app) : app(app) {
         window = GTK_WINDOW(gtk_application_window_new(app));
         gtk_window_set_default_size(window, 1180, 810);
-        gtk_widget_add_css_class(GTK_WIDGET(window), "folio");
+        gtk_widget_add_css_class(GTK_WIDGET(window), "scrollcase-editor");
         auto bar = GTK_HEADER_BAR(gtk_header_bar_new());
         gtk_window_set_titlebar(window, GTK_WIDGET(bar));
         heading = gtk_label_new("Untitled");
@@ -64,10 +64,10 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_box_append(GTK_BOX(titles), subtitle);
         gtk_header_bar_set_title_widget(bar, titles);
         auto brand = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        auto emblem = gtk_image_new_from_icon_name("document-edit-symbolic");
-        gtk_widget_add_css_class(emblem, "emblem");
+        auto emblem = gtk_image_new_from_icon_name(g_application_get_application_id(G_APPLICATION(app)));
+        gtk_image_set_pixel_size(GTK_IMAGE(emblem), 32);
         gtk_widget_set_valign(emblem, GTK_ALIGN_CENTER);
-        auto name = gtk_label_new("Folio");
+        auto name = gtk_label_new("Scrollcase");
         gtk_widget_add_css_class(name, "brand");
         gtk_box_append(GTK_BOX(brand), emblem);
         gtk_box_append(GTK_BOX(brand), name);
@@ -940,7 +940,7 @@ class Window : public std::enable_shared_from_this<Window> {
         }
         gtk_label_set_text(GTK_LABEL(subtitle), location.c_str());
         gtk_widget_set_visible(subtitle, !location.empty());
-        gtk_window_set_title(window, (title + " — Folio").c_str());
+        gtk_window_set_title(window, (title + " — Scrollcase").c_str());
         int words = 0;
         bool space = true;
         for (auto p = text.c_str(); *p; p = g_utf8_next_char(p)) {

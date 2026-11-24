@@ -95,7 +95,7 @@ Editor::Editor() {
     // undo buffer so switching previews never becomes a user undo step.
     history = GTK_TEXT_BUFFER(gtk_source_buffer_new(nullptr));
     source_view = gtk_source_view_new_with_buffer(GTK_SOURCE_BUFFER(history));
-    gtk_widget_add_css_class(source_view, "folio-source");
+    gtk_widget_add_css_class(source_view, "scrollcase-editor-source");
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(source_view), GTK_WRAP_WORD_CHAR);
     gtk_text_view_set_monospace(GTK_TEXT_VIEW(source_view), true);
     gtk_text_view_set_left_margin(GTK_TEXT_VIEW(source_view), 20);
@@ -328,7 +328,7 @@ void Editor::set_zoom(int percent) {
         resized(last_width);
     std::string css = "textview.paper {font-family:" + css_family(prose_family) +
                       ",serif;font-size:" + std::to_string(17 * zoom / 100.) +
-                      "px;} textview.folio-source {font-family:" + css_family(code_family) +
+                      "px;} textview.scrollcase-editor-source {font-family:" + css_family(code_family) +
                       ",monospace;font-size:" + std::to_string(14 * zoom / 100.) + "px;}";
     gtk_css_provider_load_from_string(zoom_css, css.c_str());
     // GTK hit testing below a paragraph uses its unfiltered byte count. Keep

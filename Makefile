@@ -11,7 +11,7 @@ MATH_OBJ = $(patsubst $(MICRO)/src/%.cpp,build/math/%.o,$(MATH_SOURCES))
 APP_OBJ = $(patsubst src/%.cpp,build/%.o,$(wildcard src/*.cpp))
 .PHONY: all
 all: $(MATH_TREE)/.ready
-	$(MAKE) build/folio
+	$(MAKE) build/scrollcase-editor
 $(MICRO)/.ready:
 	mkdir -p build
 	git init $(MICRO)
@@ -23,7 +23,7 @@ $(MATH_TREE)/.ready: $(MICRO)/.ready patches/microtex-math-layout.patch
 	cp -R $(MICRO)/src $(MATH_TREE)/
 	patch --batch -p1 -d $(MATH_TREE) < patches/microtex-math-layout.patch
 	touch $@
-build/folio: $(APP_OBJ) $(MATH_OBJ)
+build/scrollcase-editor: $(APP_OBJ) $(MATH_OBJ)
 	$(CXX) $(LDFLAGS) $^ $(LIBS) -o $@
 build/%.o: src/%.cpp | $(MATH_TREE)/.ready
 	@mkdir -p $(@D)

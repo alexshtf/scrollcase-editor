@@ -1,9 +1,9 @@
-Folio is packaged from the accompanying project source tree.
+Scrollcase is packaged from the accompanying project source tree.
 
 The executable includes MicroTeX from https://github.com/NanoMichael/MicroTeX.
 MicroTeX is copyright (c) 2020 Nano Michael. Its MIT license is installed
-in /usr/share/licenses/folio/MicroTeX.
+in /usr/share/licenses/scrollcase-editor/MicroTeX.
 
 The bundled font and XML resources carry their upstream notices in
-/usr/share/folio/fonts/licences/, /usr/share/folio/greek/LICENSE and
-/usr/share/folio/cyrillic/LICENSE.
+/usr/share/scrollcase-editor/fonts/licences/, /usr/share/scrollcase-editor/greek/LICENSE and
+/usr/share/scrollcase-editor/cyrillic/LICENSE.
