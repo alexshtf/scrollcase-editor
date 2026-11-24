@@ -57,6 +57,7 @@ class Editor {
     void draw_rules(GtkSnapshot *);
     void resized(int);
     void sync_theme();
+    bool indent_code(bool outdent = false);
     bool enter();
     void change_language();
 
@@ -84,7 +85,6 @@ class Editor {
     std::unordered_map<std::string, Visual> pictures;
     void clear_anchors();
     void synchronize_projection();
-    bool indent_code();
     void index_anchors();
     void reconcile(std::vector<Preview> &);
     void mount(const Preview &preview);

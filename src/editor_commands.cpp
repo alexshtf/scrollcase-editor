@@ -253,26 +253,62 @@ void Editor::format(const std::string &before, const std::string &after, bool pr
     gtk_text_buffer_select_range(tb, &z, &a);
     gtk_widget_grab_focus(active_view());
 }
-bool Editor::indent_code() {
-    if (changed)
-        refresh();
-    auto tb = active_buffer();
-    if (gtk_text_buffer_get_has_selection(tb))
-        return false;
-    GtkTextIter at;
-    gtk_text_buffer_get_iter_at_mark(tb, &at, gtk_text_buffer_get_insert(tb));
-    int pos = byte(at);
+bool Editor::indent_code(bool outdent) {
+    auto selection = selection_range();
+    auto lines = line_range();
     for (const auto &code : doc.code) {
-        if (!code.body.contains(pos))
+        if (!code.body.contains(selection.a) || lines.b > code.body.b)
             continue;
-        auto line = at;
-        gtk_text_iter_set_line_offset(&line, 0);
-        int column = 0;
-        while (gtk_text_iter_compare(&line, &at) < 0) {
-            column += gtk_text_iter_get_char(&line) == '\t' ? 4 - column % 4 : 1;
-            gtk_text_iter_forward_char(&line);
+        auto code_start = [&](int start, int end) {
+            for (unsigned depth = 0; depth < code.quote_depth; ++depth) {
+                auto marker = contents.find_first_not_of(" \t", start);
+                if (marker >= size_t(end) || contents[marker] != '>')
+                    break;
+                start = marker + 1;
+                if (start < end && contents[start] == ' ')
+                    ++start;
+            }
+            return start;
+        };
+        if (selection.a == selection.b && !outdent) {
+            int column = 0;
+            for (auto p = contents.c_str() + code_start(lines.a, selection.a);
+                 p < contents.c_str() + selection.a; p = g_utf8_next_char(p))
+                column += *p == '\t' ? 4 - column % 4 : 1;
+            replace(selection, std::string(4 - column % 4, ' '));
+            return true;
         }
-        replace({pos, pos}, std::string(4 - column % 4, ' '));
+        std::string result;
+        int cursor = selection.a;
+        for (int start = lines.a; start <= lines.b;) {
+            auto newline = contents.find('\n', start);
+            int end = newline == contents.npos ? lines.b : std::min(lines.b, int(newline));
+            int indent = code_start(start, end);
+            int body = indent;
+            result.append(contents, start, indent - start);
+            if (outdent) {
+                if (body < end && contents[body] == '\t')
+                    ++body;
+                else
+                    while (body < end && body - indent < 4 && contents[body] == ' ')
+                        ++body;
+                if (selection.a == selection.b && cursor > indent)
+                    cursor -= std::min(cursor - indent, body - indent);
+            } else
+                result += "    ";
+            result.append(contents, body, end - body);
+            if (end == lines.b)
+                break;
+            result += '\n';
+            start = end + 1;
+        }
+        if (contents.compare(lines.a, lines.b - lines.a, result) != 0) {
+            replace(lines, result);
+            if (selection.a == selection.b)
+                select_bytes({cursor, cursor});
+            else
+                select_bytes({lines.a, lines.a + int(result.size())});
+        }
         return true;
     }
     return false;

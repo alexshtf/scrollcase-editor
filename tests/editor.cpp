@@ -555,6 +555,15 @@ int main(int argc, char **argv) {
     assert(editor.text() == "one\nthree\nβ" && editor.selected_text() == "β");
     editor.move_lines(false);
     assert(editor.text() == "one\nβ\nthree");
+    editor.load("~~~\nα\n  β\n~~~", ".");
+    editor.jump(4);
+    editor.refresh();
+    GtkTextIter indent_a, indent_b;
+    gtk_text_buffer_get_iter_at_line(b, &indent_a, 1);
+    gtk_text_buffer_get_iter_at_line(b, &indent_b, 3);
+    gtk_text_buffer_select_range(b, &indent_b, &indent_a);
+    assert(editor.indent_code() && editor.text() == "~~~\n    α\n      β\n~~~");
+    assert(editor.indent_code(true) && editor.text() == "~~~\nα\n  β\n~~~");
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);

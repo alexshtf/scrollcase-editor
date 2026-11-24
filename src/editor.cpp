@@ -264,8 +264,9 @@ Editor::Editor() {
                 static_cast<Editor *>(p)->undo((mods & GDK_SHIFT_MASK) || key == GDK_KEY_y);
                 return true;
             }
-            if (key == GDK_KEY_Tab && !(mods & (GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_ALT_MASK)))
-                return static_cast<Editor *>(p)->indent_code();
+            if ((key == GDK_KEY_Tab || key == GDK_KEY_ISO_Left_Tab) &&
+                !(mods & (GDK_CONTROL_MASK | GDK_ALT_MASK)))
+                return static_cast<Editor *>(p)->indent_code(key == GDK_KEY_ISO_Left_Tab || (mods & GDK_SHIFT_MASK));
             return (key == GDK_KEY_Return || key == GDK_KEY_KP_Enter) &&
                    !(mods & (GDK_CONTROL_MASK | GDK_SHIFT_MASK | GDK_ALT_MASK)) &&
                    static_cast<Editor *>(p)->enter();
