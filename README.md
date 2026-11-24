@@ -25,7 +25,7 @@ The first build fetches a pinned revision of MicroTeX. The build keeps its math 
 
 Run `make deb` from the checkout. This uses `dpkg-dev` and the build dependencies above and prints the path to `build/scrollcase-editor_<version>_<architecture>.deb`. Building the package runs as your regular user. The package includes the GNOME launcher and the math fonts and declares the runtime libraries detected on the build system.
 
-To install it, pass the printed path to `sudo apt install`, for example `sudo apt install ./build/scrollcase-editor_0.2.1_amd64.deb`. Set the version for a new release in `debian/changelog`.
+To install it, pass the printed path to `sudo apt install`, for example `sudo apt install ./build/scrollcase-editor_0.2.2_amd64.deb`. Set the version for a new release in `debian/changelog`.
 
 ## Editing
 

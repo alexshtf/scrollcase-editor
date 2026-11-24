@@ -1,3 +1,11 @@
+scrollcase-editor (0.2.2) unstable; urgency=medium
+
+  * Find LaTeX in folded equations and reveal the matching Markdown.
+  * Keep selected formula text visible when switching from Source to Write.
+  * Accept immediate Find input and limit block decoration layout to the visible page.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Tue, 24 Nov 2026 19:30:00 +0200
+
 scrollcase-editor (0.2.1) unstable; urgency=medium
 
   * Copy, cut and paste Markdown consistently across text, code and math.
