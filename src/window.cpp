@@ -239,8 +239,8 @@ class Window : public std::enable_shared_from_this<Window> {
         g_object_unref(section);
         section = g_menu_new();
         auto edit = g_menu_new();
-        action(edit, "Undo", "undo", "<Control>z", [this] { editor.undo(false); });
-        action(edit, "Redo", "redo", "<Control><Shift>z", [this] { editor.undo(true); });
+        action(edit, "Undo", "undo", "<Control>z", [this] { undo(false); });
+        action(edit, "Redo", "redo", "<Control><Shift>z", [this] { undo(true); });
         const char *redo_keys[] = {"<Control><Shift>z", "<Control>y", nullptr};
         gtk_application_set_accels_for_action(app, "win.redo", redo_keys);
         action(edit, "Select Lines", "select-lines", "<Control>l", [this] { editor.select_lines(); });
@@ -769,6 +769,13 @@ class Window : public std::enable_shared_from_this<Window> {
         update();
         if (done)
             done();
+    }
+    void undo(bool redo) {
+        auto focus = gtk_window_get_focus(window);
+        if (GTK_IS_EDITABLE(focus))
+            gtk_widget_activate_action(focus, redo ? "text.redo" : "text.undo", nullptr);
+        else
+            editor.undo(redo);
     }
     void repeat_find(bool forward) {
         gtk_search_bar_set_search_mode(GTK_SEARCH_BAR(searchbar), true);
