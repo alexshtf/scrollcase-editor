@@ -564,6 +564,10 @@ int main(int argc, char **argv) {
     gtk_text_buffer_select_range(b, &indent_b, &indent_a);
     assert(editor.indent_code() && editor.text() == "~~~\n    α\n      β\n~~~");
     assert(editor.indent_code(true) && editor.text() == "~~~\nα\n  β\n~~~");
+    auto long_item = "- " + std::string(50000, 'x');
+    editor.load(long_item, ".");
+    editor.jump(long_item.size());
+    assert(editor.enter() && editor.text() == long_item + "\n- ");
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);

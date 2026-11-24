@@ -348,9 +348,9 @@ bool Editor::enter() {
     gtk_text_iter_set_line_offset(&begin, 0);
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
-    static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})(.*)$)");
+    static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,}))");
     static const std::regex list(
-        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
+        R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?)");
     std::smatch m;
     for (const auto &code : doc.code) {
         if (a <= code.range.a || !code.body.contains(p))
@@ -369,7 +369,7 @@ bool Editor::enter() {
         return true;
     }
     bool yaml = a == 0 && line == "---";
-    if ((yaml || line == "$$" || std::regex_match(line, m, fence)) && gtk_text_iter_ends_line(&it)) {
+    if ((yaml || line == "$$" || std::regex_search(line, m, fence)) && gtk_text_iter_ends_line(&it)) {
         // An already paired opener should accept a normal line break.
         for (const auto &code : doc.code)
             if (code.range.a >= a && code.range.a <= p && code.body.b < code.range.b && code.range.b > p)
@@ -421,7 +421,7 @@ bool Editor::enter() {
             return true;
         }
     }
-    if (!std::regex_match(line, m, list)) {
+    if (!std::regex_search(line, m, list)) {
         if (!prefix.empty()) {
             replace({p, p}, "\n" + prefix);
             return true;
@@ -431,7 +431,7 @@ bool Editor::enter() {
         replace({p, p}, "\n\n");
         return true;
     }
-    if (m[5].str().empty() && gtk_text_iter_ends_line(&it)) {
+    if (size_t(m.length()) == line.size() && gtk_text_iter_ends_line(&it)) {
         replace({a + int(prefix.size()), p}, "");
         return true;
     }
