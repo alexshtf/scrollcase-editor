@@ -239,6 +239,18 @@ void Editor::draw_rules(GtkSnapshot *snapshot) {
     auto tv = GTK_TEXT_VIEW(view);
     GdkRectangle clip;
     gtk_text_view_get_visible_rect(tv, &clip);
+    if (clip.height <= 0)
+        return;
+    // Query line geometry only for blocks that can paint in this frame.
+    // Measuring a distant, unlaid paragraph can change the scroll range during snapshot.
+    GtkTextIter first_line, last_line;
+    gtk_text_view_get_line_at_y(tv, &first_line, std::max(0, clip.y - 4), nullptr);
+    gtk_text_view_get_line_at_y(tv, &last_line, clip.y + clip.height + 4, nullptr);
+    gtk_text_iter_set_line_offset(&first_line, 0);
+    if (!gtk_text_iter_ends_line(&last_line))
+        gtk_text_iter_forward_to_line_end(&last_line);
+    Range visible{byte(first_line), byte(last_line)};
+    auto offscreen = [&](Range range) { return range.b < visible.a || range.a > visible.b; };
     int left = gtk_text_view_get_left_margin(tv);
     int width = std::max(0, gtk_widget_get_width(view) - left - gtk_text_view_get_right_margin(tv));
     GdkRGBA color{.49, .49, .49, .28};
@@ -249,6 +261,8 @@ void Editor::draw_rules(GtkSnapshot *snapshot) {
     gdk_rgba_parse(&panel, dark ? "#2a3332" : "#f0f3f0");
     for (const auto &code : doc.code) {
         Range painted = code.fenced && !code.range.contains(byte_cursor) ? code.body : code.range;
+        if (offscreen(painted))
+            continue;
         auto a = iter(painted.a), b = iter(painted.b);
         int top, h, bottom;
         gtk_text_view_get_line_yrange(tv, &a, &top, &h);
@@ -266,7 +280,7 @@ void Editor::draw_rules(GtkSnapshot *snapshot) {
     }
     for (auto &span : doc.spans) {
         bool quote = span.style == "quote";
-        if (!quote && span.style != "h1" && span.style != "h2")
+        if ((!quote && span.style != "h1" && span.style != "h2") || offscreen(span.range))
             continue;
         auto first = iter(span.range.a), last = iter(span.range.b);
         int top, bottom, height;
