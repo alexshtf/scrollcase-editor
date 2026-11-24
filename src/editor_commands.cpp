@@ -147,6 +147,16 @@ void Editor::duplicate() {
     }
 }
 
+void Editor::delete_lines() {
+    auto lines = line_range();
+    if (lines.b < int(contents.size()))
+        ++lines.b;
+    else if (lines.a > 0)
+        --lines.a;
+    if (lines.a != lines.b)
+        replace(lines, "");
+}
+
 void Editor::format(const std::string &before, const std::string &after, bool prefix) {
     if (changed)
         refresh();

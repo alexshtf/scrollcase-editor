@@ -244,6 +244,7 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_application_set_accels_for_action(app, "win.redo", redo_keys);
         action(section, "Select Lines", "select-lines", "<Control>l", [this] { editor.select_lines(); });
         action(section, "Duplicate", "duplicate", "<Control><Shift>d", [this] { editor.duplicate(); });
+        action(section, "Delete Lines", "delete-lines", "<Control><Shift>k", [this] { editor.delete_lines(); });
         action(section, "Next Match", "find-next", "F3", [this] { repeat_find(true); });
         action(section, "Previous Match", "find-previous", "<Shift>F3", [this] { repeat_find(false); });
         action(section, "Find…", "find", "<Control>f", [this] {

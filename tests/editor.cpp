@@ -542,6 +542,12 @@ int main(int argc, char **argv) {
     assert(editor.text() == "first\nαβ\nαβ");
     editor.undo(false);
     assert(editor.text() == "first\nαβ");
+    editor.load("first\nαβ\nlast", ".");
+    editor.jump(12);
+    editor.delete_lines();
+    assert(editor.text() == "first\nαβ");
+    editor.undo(false);
+    assert(editor.text() == "first\nαβ\nlast");
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);
