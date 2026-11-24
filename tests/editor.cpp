@@ -355,6 +355,9 @@ int main(int argc, char **argv) {
     assert(heading_offset(sections.headings, "résumé") == 0);
     assert(heading_offset(sections.headings, "résumé-1") == sections.headings[1].offset);
     assert(heading_offset(sections.headings, "missing") == -1);
+    auto bracketed = parse_markdown("- [a] literal\n- [x] done");
+    assert(bracketed.objects.size() == 2 && bracketed.objects[0].kind == Kind::Bullet &&
+           bracketed.objects[1].kind == Kind::Task);
     auto unmatched = parse_markdown("Unfinished $x\n\n```c++\n42");
     assert(unmatched.objects.empty() && unmatched.code.size() == 1);
     if (argc < 2 || std::string(argv[1]) != "--gtk") {

@@ -179,7 +179,7 @@ struct Reader {
                 int j = i + 1;
                 while (j < end(l) && s[j] == ' ')
                     ++j;
-                if (j + 2 < end(l) && s[j] == '[' && s[j + 2] == ']')
+                if (name == "tasklist" && j + 2 < end(l) && s[j] == '[' && s[j + 2] == ']')
                     object({i, j + 3}, Kind::Task, s.substr(j + 1, 1));
                 else
                     object({i, i + 1}, Kind::Bullet);
