@@ -87,6 +87,7 @@ class Editor {
     GtkWidget *cell_entry = nullptr;
     void close_cell();
     void edit_cell(GtkWidget *, Range, double, double);
+    Range selection_range();
     void copy(bool cut);
     int source_offset(GtkTextIter) const;
     std::vector<int> offsets;

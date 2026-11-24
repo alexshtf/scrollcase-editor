@@ -30,18 +30,13 @@ void Editor::undo(bool redo) {
         gtk_text_view_scroll_to_mark(tv, gtk_text_buffer_get_insert(tb), .1, false, 0, 0);
 }
 void Editor::copy(bool cut) {
-    GtkTextIter a, b;
-    auto tb = GTK_TEXT_BUFFER(buffer);
-    if (!gtk_text_buffer_get_selection_bounds(tb, &a, &b))
+    auto range = selection_range();
+    if (range.a == range.b)
         return;
-    auto raw = gtk_text_buffer_get_text(tb, &a, &b, true);
-    gdk_clipboard_set_text(gtk_widget_get_clipboard(view), raw);
-    g_free(raw);
-    if (cut) {
-        gtk_text_buffer_begin_user_action(tb);
-        gtk_text_buffer_delete(tb, &a, &b);
-        gtk_text_buffer_end_user_action(tb);
-    }
+    auto raw = contents.substr(range.a, range.b - range.a);
+    gdk_clipboard_set_text(gtk_widget_get_clipboard(active_view()), raw.c_str());
+    if (cut)
+        replace(range, "");
 }
 void Editor::format(const std::string &before, const std::string &after, bool prefix) {
     if (changed)
