@@ -235,11 +235,16 @@ Editor::Editor() {
                          }),
                          this);
     }
-    for (auto widget : {view, source_view})
+    for (auto widget : {view, source_view}) {
         g_signal_connect(widget, "paste-clipboard", G_CALLBACK(+[](GtkTextView *v, gpointer data) {
             g_signal_stop_emission_by_name(v, "paste-clipboard");
             static_cast<Editor *>(data)->paste();
         }), this);
+        g_signal_connect(widget, "select-all", G_CALLBACK(+[](GtkTextView *v, gboolean select, gpointer data) {
+            if (select && static_cast<Editor *>(data)->select_block_contents())
+                g_signal_stop_emission_by_name(v, "select-all");
+        }), this);
+    }
     auto follow = gtk_gesture_click_new();
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(follow), GTK_PHASE_CAPTURE);
     g_signal_connect(

@@ -786,8 +786,8 @@ void Editor::activate_object(Range range, Kind kind) {
         return;
     }
     for (const auto &o : doc.objects)
-        if (o.kind == kind && o.range.a == range.a && o.edit_offset >= 0) {
-            jump(o.edit_offset);
+        if (o.kind == kind && o.range.a == range.a && o.math_body.a >= 0) {
+            jump(o.math_body.a);
             return;
         }
     jump(range.a);

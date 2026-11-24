@@ -1,3 +1,10 @@
+scrollcase-editor (0.2.6) unstable; urgency=medium
+
+  * Select the current code or display math block's contents with Ctrl+A
+    in Write and Source modes.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Tue, 24 Nov 2026 21:31:01 +0200
+
 scrollcase-editor (0.2.5) unstable; urgency=medium
 
   * Add a Copy code button to fenced and indented code blocks in Write mode.

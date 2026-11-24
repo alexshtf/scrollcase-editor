@@ -42,7 +42,7 @@ static void check_quote_parser() {
         assert(theorem.substr(r.a, r.b - r.a) == ">\n");
     auto nested = parse_markdown("> > $$\n> > a > b\n> > $$\n");
     assert(nested.objects.size() == 1 && nested.objects[0].value == "\na > b\n");
-    assert(theorem.compare(formula.edit_offset, 4, "f(x)") == 0);
+    assert(theorem.substr(formula.math_body.a, formula.math_body.b - formula.math_body.a) == "f(x) = x > 0");
     auto comparison = parse_markdown("> $$\n> x\n> > 0\n> $$\n");
     assert(comparison.objects.size() == 1 && comparison.objects[0].value == "\nx\n> 0\n");
     auto unquoted = parse_markdown("$$\nx\n> 0\n$$\n");
@@ -558,6 +558,35 @@ static void check_copy_code(Editor &editor) {
     gtk_window_set_default_size(window, original_width, original_height);
 }
 
+static void check_block_selection(Editor &editor) {
+    const std::string document = "Prose $x$\n\n~~~python\nα()\nβ()\n~~~\n\n"
+                                 "$$\nx + y\n- z\n$$\n\n\\[w\\]\n\n> ```\n> quoted\n> ```\n\n"
+                                 "    indented\n\n~~~\n\n~~~\n";
+    for (int mode = 0; mode < 2; ++mode) {
+        editor.load(document, ".");
+        auto check = [&](const char *caret, const std::string &expected) {
+            editor.jump(document.find(caret));
+            g_signal_emit_by_name(editor.active_view(), "select-all", true);
+            assert(editor.selected_text() == expected);
+        };
+        check("β", "α()\nβ()");
+        check("x +", "x + y\n- z");
+        check("w", "w");
+        check("quoted", "quoted");
+        check("indented", "indented");
+        check("~~~\n\n~~~", "");
+        check("$x$", document);
+        g_signal_emit_by_name(editor.active_view(), "select-all", false);
+        assert(!gtk_text_buffer_get_has_selection(editor.active_buffer()));
+        check("x +", "x + y\n- z");
+        type_text(editor, "λ");
+        auto expected = document;
+        expected.replace(expected.find("x + y"), std::string("x + y\n- z").size(), "λ");
+        assert(editor.text() == expected);
+        editor.toggle();
+    }
+}
+
 static void check_clipboard(Editor &editor) {
     const std::string document = "prose $x^2$\n\n~~~tex\nα\n~~~";
     editor.load(document, ".");
@@ -905,6 +934,7 @@ int main(int argc, char **argv) {
     check_code_undo(editor);
     check_formula_search(editor);
     check_copy_code(editor);
+    check_block_selection(editor);
     check_clipboard(editor);
     std::string article;
     for (int i = 0; i < 75; ++i)

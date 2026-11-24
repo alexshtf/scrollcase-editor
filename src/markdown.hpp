@@ -27,7 +27,7 @@ struct Object {
     std::vector<std::vector<Range>> cell_ranges;
     bool quoted = false;
     int preview_offset = -1;
-    int edit_offset = -1;
+    Range math_body{-1, -1};
     Range display_lines{};
     std::string description{};
     std::vector<int> row_ends{};

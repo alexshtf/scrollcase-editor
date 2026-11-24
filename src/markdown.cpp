@@ -143,6 +143,12 @@ struct Reader {
                 if (s.find_first_not_of(" \t", content_start[l - 1]) == size_t(r.a))
                     opening = start(l);
                 hide(opening, std::min(a, r.b), r);
+                if (last > l)
+                    a = std::min(b, content_start[l]);
+            } else {
+                // cmark's source range can include blank separators after indented code.
+                while (last > l && s.find_first_not_of(" \t", content_start[last - 1]) >= size_t(end(last)))
+                    b = r.b = end(--last);
             }
             doc.code.push_back({r,
                                 {a, b},
@@ -325,8 +331,14 @@ struct Reader {
                         tex.append(s, a, b - a);
                     }
                     object({i, j + k}, display ? Kind::DisplayMath : Kind::InlineMath, std::move(tex));
-                    doc.objects.back().edit_offset =
-                        s[i + k] == '\n' ? math_start(first + 1, first) : i + k;
+                    int body_start = i + k, body_end = j;
+                    if (first != row) {
+                        if (s.find_first_not_of(" \t", body_start) == size_t(end(first + 1)))
+                            body_start = math_start(first + 1, first);
+                        if (s.find_first_not_of(" \t", math_start(row, first)) == size_t(j))
+                            body_end = std::max(body_start, lines[row] - 1);
+                    }
+                    doc.objects.back().math_body = {body_start, body_end};
                     bool standalone =
                         display && own_line && s.find_first_not_of(" \t>", lines[first]) == size_t(i);
                     if (standalone) {

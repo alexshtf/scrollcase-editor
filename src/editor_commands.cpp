@@ -154,6 +154,28 @@ void Editor::select_bytes(Range range) {
     gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(active_view()), gtk_text_buffer_get_insert(active_buffer()));
 }
 
+bool Editor::select_block_contents() {
+    auto selection = selection_range();
+    auto inside = [&](Range block) { return block.contains(selection.a) && block.contains(selection.b); };
+    for (const auto &code : doc.code)
+        if (code.literal && inside(code.range)) {
+            select_bytes(code.body);
+            return true;
+        }
+    for (const auto &object : doc.objects)
+        if (object.kind == Kind::DisplayMath && inside(object.range)) {
+            if (!source && !object.range.contains(byte_cursor)) {
+                // Reveal the LaTeX before a selection freezes the current projection.
+                auto at = iter(object.math_body.a);
+                gtk_text_buffer_place_cursor(active_buffer(), &at);
+                refresh();
+            }
+            select_bytes(object.math_body);
+            return true;
+        }
+    return false;
+}
+
 void Editor::select_lines() {
     auto lines = line_range();
     if (lines.b < int(contents.size()))

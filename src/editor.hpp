@@ -112,6 +112,7 @@ class Editor {
     Range selection_range();
     Range line_range();
     void select_bytes(Range range);
+    bool select_block_contents();
     void copy(bool cut);
     void paste();
     bool erase_code_indent();
