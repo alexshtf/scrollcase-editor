@@ -192,7 +192,7 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_source_search_settings_set_wrap_around(search_settings, true);
         search_context = gtk_source_search_context_new(editor.buffer, search_settings);
         source_search = gtk_source_search_context_new(editor.source_buffer(), search_settings);
-        on_signal(searchentry, "search-changed", [this] {
+        on_signal(searchentry, "changed", [this] {
             gtk_widget_remove_css_class(searchentry, "error");
             gtk_widget_set_tooltip_text(searchentry, nullptr);
             gtk_source_search_settings_set_search_text(search_settings,
