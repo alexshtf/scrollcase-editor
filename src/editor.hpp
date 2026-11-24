@@ -46,6 +46,7 @@ class Editor {
     void select_lines();
     void duplicate();
     void delete_lines();
+    void move_lines(bool down);
     void jump(int byte);
     std::string selected_text();
     std::function<void()> remember_selection();

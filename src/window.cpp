@@ -245,6 +245,8 @@ class Window : public std::enable_shared_from_this<Window> {
         action(section, "Select Lines", "select-lines", "<Control>l", [this] { editor.select_lines(); });
         action(section, "Duplicate", "duplicate", "<Control><Shift>d", [this] { editor.duplicate(); });
         action(section, "Delete Lines", "delete-lines", "<Control><Shift>k", [this] { editor.delete_lines(); });
+        action(section, "Move Lines Up", "move-up", "<Alt>Up", [this] { editor.move_lines(false); });
+        action(section, "Move Lines Down", "move-down", "<Alt>Down", [this] { editor.move_lines(true); });
         action(section, "Next Match", "find-next", "F3", [this] { repeat_find(true); });
         action(section, "Previous Match", "find-previous", "<Shift>F3", [this] { repeat_find(false); });
         action(section, "Find…", "find", "<Control>f", [this] {

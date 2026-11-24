@@ -157,6 +157,33 @@ void Editor::delete_lines() {
         replace(lines, "");
 }
 
+void Editor::move_lines(bool down) {
+    auto selection = selection_range();
+    auto lines = line_range();
+    auto block = contents.substr(lines.a, lines.b - lines.a);
+    int delta;
+    if (down) {
+        if (lines.b == int(contents.size()))
+            return;
+        auto end = contents.find('\n', lines.b + 1);
+        if (end == contents.npos)
+            end = contents.size();
+        auto next = contents.substr(lines.b + 1, end - lines.b - 1);
+        delta = next.size() + 1;
+        replace({lines.a, int(end)}, next + "\n" + block);
+    } else {
+        if (lines.a == 0)
+            return;
+        int start = lines.a - 1;
+        while (start > 0 && contents[start - 1] != '\n')
+            --start;
+        auto previous = contents.substr(start, lines.a - start - 1);
+        delta = start - lines.a;
+        replace({start, lines.b}, block + "\n" + previous);
+    }
+    select_bytes({selection.a + delta, std::min(selection.b + delta, int(contents.size()))});
+}
+
 void Editor::format(const std::string &before, const std::string &after, bool prefix) {
     if (changed)
         refresh();

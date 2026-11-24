@@ -548,6 +548,13 @@ int main(int argc, char **argv) {
     assert(editor.text() == "first\nαβ");
     editor.undo(false);
     assert(editor.text() == "first\nαβ\nlast");
+    editor.load("one\nβ\nthree", ".");
+    editor.jump(4);
+    editor.select_lines();
+    editor.move_lines(true);
+    assert(editor.text() == "one\nthree\nβ" && editor.selected_text() == "β");
+    editor.move_lines(false);
+    assert(editor.text() == "one\nβ\nthree");
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);
