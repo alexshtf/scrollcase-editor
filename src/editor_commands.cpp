@@ -399,6 +399,9 @@ bool Editor::enter() {
     for (auto &c : doc.code)
         if (c.range.contains(p))
             return false;
+    for (const auto &span : doc.spans)
+        if (span.style == "inline-code" && span.range.a <= p && p <= span.range.b)
+            return false;
     for (auto &o : doc.objects) {
         if (o.kind == Kind::InlineMath && o.range.a < p && p < o.range.b)
             return false;

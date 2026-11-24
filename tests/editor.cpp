@@ -568,6 +568,9 @@ int main(int argc, char **argv) {
     editor.load(long_item, ".");
     editor.jump(long_item.size());
     assert(editor.enter() && editor.text() == long_item + "\n- ");
+    editor.load("before `foo bar` after", ".");
+    editor.jump(11);
+    assert(!editor.enter());
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);
