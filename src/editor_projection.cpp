@@ -225,6 +225,8 @@ void Editor::refresh() {
             space_above(next);
     }
     pictures.swap(used);
+    if (reset || old_code != active_code)
+        update_decorations();
     geometry_changed = false;
     gtk_text_buffer_set_modified(tb, modified);
     force = false;
@@ -233,8 +235,55 @@ void Editor::refresh() {
     if (updated)
         updated(edited);
 }
+static void track_mark(GtkTextMark *&mark, const GtkTextIter &at, bool left_gravity) {
+    auto buffer = gtk_text_iter_get_buffer(&at);
+    if (!mark) {
+        mark = gtk_text_buffer_create_mark(buffer, nullptr, &at, left_gravity);
+        return;
+    }
+    GtkTextIter old;
+    gtk_text_buffer_get_iter_at_mark(buffer, &old, mark);
+    if (!gtk_text_iter_equal(&old, &at))
+        gtk_text_buffer_move_mark(buffer, mark, &at);
+}
+
+void Editor::trim_decorations(size_t count) {
+    while (decorations.size() > count) {
+        auto &unused = decorations.back();
+        gtk_text_buffer_delete_mark(GTK_TEXT_BUFFER(buffer), unused.start);
+        gtk_text_buffer_delete_mark(GTK_TEXT_BUFFER(buffer), unused.end);
+        decorations.pop_back();
+    }
+}
+
+void Editor::update_decorations() {
+    // GTK can snapshot after an edit but before refresh reparses the Markdown.
+    // Marks follow the text during that interval, even when an earlier paragraph moves.
+    size_t count = 0;
+    auto track = [&](Range range, Decoration::Style style) {
+        if (count == decorations.size())
+            decorations.emplace_back();
+        auto &d = decorations[count++];
+        d.style = style;
+        d.draw_when_empty = range.a == range.b; // An empty fenced block still has a panel.
+        track_mark(d.start, iter(range.a), false);
+        track_mark(d.end, iter(range.b), true);
+    };
+    for (const auto &code : doc.code) {
+        Range painted = code.fenced && !code.range.contains(byte_cursor) ? code.body : code.range;
+        track(painted, code.fenced ? Decoration::FencedPanel : Decoration::Panel);
+    }
+    for (const auto &span : doc.spans) {
+        if (span.style == "quote")
+            track(span.range, Decoration::QuoteBar);
+        else if (span.style == "h1" || span.style == "h2")
+            track(span.range, Decoration::HeadingRule);
+    }
+    trim_decorations(count);
+}
+
 void Editor::draw_rules(GtkSnapshot *snapshot) {
-    if (source || changed || refreshing || offsets.empty())
+    if (source || refreshing || decorations.empty())
         return;
     auto tv = GTK_TEXT_VIEW(view);
     GdkRectangle clip;
@@ -249,8 +298,6 @@ void Editor::draw_rules(GtkSnapshot *snapshot) {
     gtk_text_iter_set_line_offset(&first_line, 0);
     if (!gtk_text_iter_ends_line(&last_line))
         gtk_text_iter_forward_to_line_end(&last_line);
-    Range visible{byte(first_line), byte(last_line)};
-    auto offscreen = [&](Range range) { return range.b < visible.a || range.a > visible.b; };
     int left = gtk_text_view_get_left_margin(tv);
     int width = std::max(0, gtk_widget_get_width(view) - left - gtk_text_view_get_right_margin(tv));
     GdkRGBA color{.49, .49, .49, .28};
@@ -259,40 +306,38 @@ void Editor::draw_rules(GtkSnapshot *snapshot) {
     // GTK can paint a paragraph-background tag.
     GdkRGBA panel;
     gdk_rgba_parse(&panel, dark ? "#2a3332" : "#f0f3f0");
-    for (const auto &code : doc.code) {
-        Range painted = code.fenced && !code.range.contains(byte_cursor) ? code.body : code.range;
-        if (offscreen(painted))
+    auto tb = GTK_TEXT_BUFFER(buffer);
+    for (const auto &d : decorations) {
+        GtkTextIter a, b;
+        gtk_text_buffer_get_iter_at_mark(tb, &a, d.start);
+        gtk_text_buffer_get_iter_at_mark(tb, &b, d.end);
+        if (d.draw_when_empty)
+            gtk_text_iter_order(&a, &b);
+        else if (gtk_text_iter_compare(&a, &b) >= 0)
             continue;
-        auto a = iter(painted.a), b = iter(painted.b);
+        if (gtk_text_iter_compare(&b, &first_line) < 0 || gtk_text_iter_compare(&a, &last_line) > 0)
+            continue;
         int top, h, bottom;
         gtk_text_view_get_line_yrange(tv, &a, &top, &h);
         gtk_text_view_get_line_yrange(tv, &b, &bottom, &h);
         if (bottom + h < clip.y || top > clip.y + clip.height)
             continue;
-        int inset = code.fenced ? 10 * zoom / 100 : 0;
-        graphene_rect_init(&rect, left - 8, top - 3 + inset, width + 16,
-                           std::max(1, bottom + h - top + 6 - inset));
-        GskRoundedRect rounded;
-        gsk_rounded_rect_init_from_rect(&rounded, &rect, 7);
-        gtk_snapshot_push_rounded_clip(snapshot, &rounded);
-        gtk_snapshot_append_color(snapshot, &panel, &rect);
-        gtk_snapshot_pop(snapshot);
-    }
-    for (auto &span : doc.spans) {
-        bool quote = span.style == "quote";
-        if ((!quote && span.style != "h1" && span.style != "h2") || offscreen(span.range))
-            continue;
-        auto first = iter(span.range.a), last = iter(span.range.b);
-        int top, bottom, height;
-        gtk_text_view_get_line_yrange(tv, &first, &top, &height);
-        gtk_text_view_get_line_yrange(tv, &last, &bottom, &height);
-        if (bottom + height < clip.y || top > clip.y + clip.height)
-            continue;
-        if (quote)
-            graphene_rect_init(&rect, left, top, 3, bottom + height - top);
-        else
-            graphene_rect_init(&rect, left, bottom + height - 2, width, 1);
-        gtk_snapshot_append_color(snapshot, &color, &rect);
+        if (d.style == Decoration::Panel || d.style == Decoration::FencedPanel) {
+            int inset = d.style == Decoration::FencedPanel ? 10 * zoom / 100 : 0;
+            graphene_rect_init(&rect, left - 8, top - 3 + inset, width + 16,
+                               std::max(1, bottom + h - top + 6 - inset));
+            GskRoundedRect rounded;
+            gsk_rounded_rect_init_from_rect(&rounded, &rect, 7);
+            gtk_snapshot_push_rounded_clip(snapshot, &rounded);
+            gtk_snapshot_append_color(snapshot, &panel, &rect);
+            gtk_snapshot_pop(snapshot);
+        } else {
+            if (d.style == Decoration::QuoteBar)
+                graphene_rect_init(&rect, left, top, 3, bottom + h - top);
+            else
+                graphene_rect_init(&rect, left, bottom + h - 2, width, 1);
+            gtk_snapshot_append_color(snapshot, &color, &rect);
+        }
     }
 }
 struct AnchorInfo {
@@ -419,18 +464,8 @@ void Editor::reconcile(std::vector<Preview> &previews) {
         auto start = iter(info->range.a), end = iter(info->range.b);
         while (gtk_text_iter_get_child_anchor(&start))
             gtk_text_iter_forward_char(&start);
-        auto track = [&](GtkTextMark *&mark, const GtkTextIter &at, bool left_gravity) {
-            if (!mark) {
-                mark = gtk_text_buffer_create_mark(tb, nullptr, &at, left_gravity);
-                return;
-            }
-            GtkTextIter old;
-            gtk_text_buffer_get_iter_at_mark(tb, &old, mark);
-            if (!gtk_text_iter_equal(&old, &at))
-                gtk_text_buffer_move_mark(tb, mark, &at);
-        };
-        track(info->start, start, false);
-        track(info->end, end, true);
+        track_mark(info->start, start, false);
+        track_mark(info->end, end, true);
     }
 }
 void Editor::clear_anchors() {

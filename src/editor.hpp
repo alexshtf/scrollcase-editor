@@ -70,6 +70,14 @@ class Editor {
     int column = 150;
     bool geometry_changed = true;
     int zoom = 100, byte_cursor = 0;
+    struct Decoration {
+        enum Style { Panel, FencedPanel, HeadingRule, QuoteBar } style;
+        GtkTextMark *start = nullptr, *end = nullptr;
+        bool draw_when_empty = false;
+    };
+    std::vector<Decoration> decorations;
+    void update_decorations();
+    void trim_decorations(size_t count);
     bool projection_stale = false;
     GtkTextIter from_source_offset(int offset) const;
     struct Preview {

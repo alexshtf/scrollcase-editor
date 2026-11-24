@@ -424,6 +424,7 @@ void Editor::load(const std::string &str, const std::string &base) {
     tokens.clear();
     auto b = GTK_TEXT_BUFFER(buffer);
     refreshing = true;
+    trim_decorations(0);
     clear_anchors();
     gtk_text_buffer_begin_irreversible_action(history);
     gtk_text_buffer_set_text(history, str.data(), str.size());

@@ -360,6 +360,52 @@ static void type_text(Editor &editor, const char *text) {
     assert(committed);
 }
 
+static void check_decoration_frames(Editor &editor) {
+    const std::string article = "---\ntitle: Café\n---\n\n# Intro\n\nFirst paragraph.\n\n## Details\n\nTyping here";
+    editor.load(article, ".");
+    editor.jump(article.size());
+    render_frames(60);
+
+    // Snapshot just the below-text layer, so the caret and new glyphs don't affect the comparison.
+    auto decorations = [&] {
+        auto snapshot = gtk_snapshot_new();
+        auto view = GTK_TEXT_VIEW(editor.view);
+        GTK_TEXT_VIEW_GET_CLASS(view)->snapshot_layer(view, GTK_TEXT_VIEW_LAYER_BELOW_TEXT, snapshot);
+        auto node = gtk_snapshot_free_to_node(snapshot);
+        std::vector<std::pair<float, float>> bands;
+        if (node) {
+            assert(gsk_render_node_get_node_type(node) == GSK_CONTAINER_NODE);
+            for (guint i = 0; i < gsk_container_node_get_n_children(node); ++i) {
+                graphene_rect_t rect;
+                gsk_render_node_get_bounds(gsk_container_node_get_child(node, i), &rect);
+                bands.emplace_back(rect.origin.y, rect.size.height);
+            }
+            gsk_render_node_unref(node);
+        }
+        return bands;
+    };
+    auto before = decorations();
+    assert(before.size() == 3 && before[0].second > 1 && before[1].second == 1 && before[2].second == 1);
+    for (auto input : {"é", "!"}) {
+        type_text(editor, input);
+        assert(decorations() == before); // GTK can paint before the queued Markdown refresh.
+        editor.refresh();
+        assert(decorations() == before);
+    }
+
+    editor.jump(article.find("First paragraph."));
+    type_text(editor, "\n");
+    auto shifted = decorations();
+    assert(shifted.size() == 3 && shifted[0] == before[0] && shifted[1] == before[1]);
+    // GTK validates the new paragraph height on its next layout pass.
+    render_frames(60);
+    auto settled = decorations();
+    assert(settled.size() == 3 && settled[0] == before[0] && settled[1] == before[1]);
+    assert(settled[2].first > before[2].first);
+    editor.load("Plain text", ".");
+    assert(decorations().empty());
+}
+
 static void check_typing_over_selection(Editor &editor) {
     const std::string document = "café before $x$ and `code`\n\n~~~cpp\nα + β\n~~~\nafter";
     auto check_text = [&](const std::string &expected) {
@@ -750,6 +796,7 @@ int main(int argc, char **argv) {
     gtk_window_set_default_size(GTK_WINDOW(win), 800, 500);
     gtk_window_present(GTK_WINDOW(win));
     render_frames(50);
+    check_decoration_frames(editor);
     check_typing_over_selection(editor);
     std::string long_item = "-";
     for (int i = 0; i < 10000; ++i)
