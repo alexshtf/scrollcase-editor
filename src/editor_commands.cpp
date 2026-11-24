@@ -73,7 +73,16 @@ void Editor::paste() {
                     return e->byte(at);
                 };
                 int start = position(request->start);
-                e->replace({start, std::max(start, position(request->end))}, text);
+                std::string normalized;
+                for (auto p = text; *p; ++p) {
+                    if (*p == '\r') {
+                        normalized += '\n';
+                        if (p[1] == '\n')
+                            ++p;
+                    } else
+                        normalized += *p;
+                }
+                e->replace({start, std::max(start, position(request->end))}, normalized);
             }
             g_free(text);
         }, request);
