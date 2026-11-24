@@ -173,7 +173,7 @@ bool Editor::enter() {
     gtk_text_iter_set_line_offset(&begin, 0);
     int p = byte(it), a = byte(begin);
     std::string line = contents.substr(a, p - a);
-    static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})([^ 	`~]*)[ 	]*$)");
+    static const std::regex fence(R"(^([ 	]*)(`{3,}|~{3,})(.*)$)");
     static const std::regex list(
         R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?(.*)$)");
     std::smatch m;
