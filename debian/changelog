@@ -1,3 +1,10 @@
+scrollcase-editor (0.2.1) unstable; urgency=medium
+
+  * Copy, cut and paste Markdown consistently across text, code and math.
+  * Improve selection, indentation, formatting, search and line editing.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Tue, 24 Nov 2026 19:00:00 +0200
+
 scrollcase-editor (0.2.0) unstable; urgency=medium
 
   * Rename Folio to Scrollcase and install the Scrollcase application icon.
