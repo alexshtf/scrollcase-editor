@@ -240,6 +240,8 @@ class Window : public std::enable_shared_from_this<Window> {
         section = g_menu_new();
         action(section, "Undo", "undo", "<Control>z", [this] { editor.undo(false); });
         action(section, "Redo", "redo", "<Control><Shift>z", [this] { editor.undo(true); });
+        action(section, "Next Match", "find-next", "F3", [this] { repeat_find(true); });
+        action(section, "Previous Match", "find-previous", "<Shift>F3", [this] { repeat_find(false); });
         action(section, "Find…", "find", "<Control>f", [this] {
             auto query = editor.selected_text();
             if (!query.empty() && query.find('\n') == query.npos)
@@ -739,6 +741,13 @@ class Window : public std::enable_shared_from_this<Window> {
         update();
         if (done)
             done();
+    }
+    void repeat_find(bool forward) {
+        gtk_search_bar_set_search_mode(GTK_SEARCH_BAR(searchbar), true);
+        if (*gtk_editable_get_text(GTK_EDITABLE(searchentry)))
+            find(forward);
+        else
+            gtk_widget_grab_focus(searchentry);
     }
     void find(bool forward) {
         GtkTextIter a, b;
