@@ -1,0 +1,16 @@
+Source: folio
+Section: editors
+Priority: optional
+Maintainer: Alex Shtoff <alex.shtf@gmail.com>
+Build-Depends: git, patch, pkg-config, libgtk-4-dev (>= 4.14),
+ libgtksourceview-5-dev, libcmark-gfm-dev, libcmark-gfm-extensions-dev,
+ libpangomm-1.4-dev, libcairomm-1.0-dev, libtinyxml2-dev, libfontconfig-dev
+Rules-Requires-Root: no
+
+Package: folio
+Architecture: any
+Depends: ${shlibs:Depends}
+Description: native GTK Markdown editor with live math previews
+ Folio edits Markdown in a formatted writing view and a source view with
+ shared undo history. It supports TeX equations, syntax-highlighted code,
+ tables, local images and a folder sidebar for managing documents.

@@ -1,0 +1,7 @@
+# Keep the native source archive limited to project inputs.
+tar-ignore = build
+tar-ignore = .*
+tar-ignore = LOCAL_*
+tar-ignore = compile_commands.json
+tar-ignore = core
+tar-ignore = core.[0-9]*

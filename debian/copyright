@@ -1,0 +1,9 @@
+Folio is packaged from the accompanying project source tree.
+
+The executable includes MicroTeX from https://github.com/NanoMichael/MicroTeX.
+MicroTeX is copyright (c) 2020 Nano Michael. Its MIT license is installed
+in /usr/share/licenses/folio/MicroTeX.
+
+The bundled font and XML resources carry their upstream notices in
+/usr/share/folio/fonts/licences/, /usr/share/folio/greek/LICENSE and
+/usr/share/folio/cyrillic/LICENSE.

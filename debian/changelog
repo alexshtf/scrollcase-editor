@@ -1,0 +1,5 @@
+folio (0.1.0) unstable; urgency=medium
+
+  * Initial binary package with the GNOME launcher and MicroTeX resources.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Tue, 24 Nov 2026 08:55:00 +0200

@@ -1,0 +1,41 @@
+#!/usr/bin/make -f
+
+.ONESHELL:
+.SHELLFLAGS := -ec
+OUTPUT_DIR ?= ..
+FILES_LIST ?= debian/files
+export SOURCE_DATE_EPOCH ?= $(shell dpkg-parsechangelog -STimestamp)
+
+.PHONY: build build-arch build-indep binary binary-arch binary-indep clean
+build: build-arch
+build-arch:
+	$(MAKE) all
+build-indep binary-indep:
+
+binary: binary-arch
+binary-arch: build-arch
+	@umask 022
+	mkdir -p build "$(OUTPUT_DIR)"
+	work=$$(mktemp -d "$(CURDIR)/build/deb.XXXXXXXX")
+	trap 'rm -rf "$$work"' EXIT
+	root="$$work/folio"
+	sh build-aux/install.sh "$$root/usr" build/MicroTeX
+	install -d -m755 "$$root/DEBIAN" "$$root/usr/share/doc/folio"
+	install -m644 debian/copyright "$$root/usr/share/doc/folio/"
+	gzip -n -9 < debian/changelog > "$$root/usr/share/doc/folio/changelog.gz"
+	case " $$DEB_BUILD_OPTIONS " in
+	    *" nostrip "*) ;;
+	    *) strip --strip-unneeded "$$root/usr/bin/folio" ;;
+	esac
+	dpkg-shlibdeps -T"$$work/substvars" "$$root/usr/bin/folio"
+	files="$(FILES_LIST)"
+	dpkg-gencontrol -pfolio -P"$$root" -T"$$work/substvars" -f"$${files:-$$work/files}"
+	(cd "$$root" && find usr -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum > DEBIAN/md5sums)
+	dpkg-deb --root-owner-group --build "$$root" "$$work/"
+	set -- "$$work/"*.deb
+	mv -f "$$1" "$(OUTPUT_DIR)/"
+	printf 'Built %s/%s\n' "$(OUTPUT_DIR)" "$${1##*/}"
+
+clean:
+	$(RM) -r build/math build/microtex-layout
+	$(RM) build/*.o build/*.d build/folio build/editor-check build/files-check debian/files

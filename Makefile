@@ -49,8 +49,8 @@ build/editor-check build/files-check: $(filter-out build/main.o,$(APP_OBJ)) $(MA
 PREFIX ?= $(HOME)/.local
 .PHONY: install
 install: all
-	install -Dm755 build/folio "$(DESTDIR)$(PREFIX)/bin/folio"
-	install -d "$(DESTDIR)$(PREFIX)/share/folio"
-	cp -R $(MICRO)/res/. "$(DESTDIR)$(PREFIX)/share/folio"
-	install -Dm644 $(MICRO)/LICENSE "$(DESTDIR)$(PREFIX)/share/licenses/folio/MicroTeX"
-	install -Dm644 data/io.github.folio.Markdown.desktop "$(DESTDIR)$(PREFIX)/share/applications/io.github.folio.Markdown.desktop"
+	sh build-aux/install.sh "$(DESTDIR)$(PREFIX)" "$(MICRO)"
+
+.PHONY: deb
+deb:
+	$(MAKE) -f debian/rules binary-arch OUTPUT_DIR=build FILES_LIST=
