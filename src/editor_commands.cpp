@@ -129,6 +129,10 @@ void Editor::format(const std::string &before, const std::string &after, bool pr
     auto range = selection_range();
     auto content = contents.substr(range.a, range.b - range.a);
     std::string opening = before, closing = after;
+    if (before == "\n```\n" && after == before) {
+        std::string fence(std::max<size_t>(3, longest_backticks(content) + 1), '`');
+        opening = closing = "\n" + fence + "\n";
+    }
     if (before == "`" && after == "`" && !content.empty()) {
         opening.assign(longest_backticks(content) + 1, '`');
         closing = opening;
