@@ -34,6 +34,12 @@ Parser positions refer to UTF-8 **bytes in the editor's normalized Markdown**. G
 
 Ranges used to slice text are half open. `Range::contains` includes the end for caret activation, which lets a user edit a delimiter at its trailing edge. `Syntax::owner` selects whether to reveal a syntax range. `Object::range` identifies the source to replace, while its preview and edit offsets can differ, as they do for a quoted display equation. Keep source offsets when adding a new construct. Compute widget geometry only after applying the projection.
 
+## Clipboard and selection
+
+Both views send copy, cut and paste through `Editor`. Write mode maps a selection containing a child anchor back to the object's Markdown range. Source mode already has the canonical text. Clipboard reads request plain text. For an asynchronous paste, marks on the history buffer retain the insertion point or selection across view changes. A new document invalidates pending requests. The callback normalizes line endings and performs the replacement inside one GTK user action.
+
+Whole-line commands use the half-open selection in UTF-8 bytes. A selection ending at the beginning of the next line acts on the preceding lines. The terminating newline is handled by the command so moving or duplicating a line also works at the end of a file.
+
 ## Disk and workspace operations
 
 Opening a file goes through `Window::open`, the unsaved-change `guard`, then `load_document`. GIO supplies the contents and their entity tag (ETag). `set_document` uses `FileFormat` to record the UTF-8 BOM and original line endings, normalizes the text, and loads both buffers. `save_to` restores the file convention, passes the loaded revision to GIO when replacing the same path, and changes the saved state only after a successful write. A revision conflict leaves the current edits available.

@@ -31,6 +31,11 @@ To install it, pass the printed path to `sudo apt install`, for example `sudo ap
 
 | Interaction | Result |
 | --- | --- |
+| Copy or cut a selection | Put the selected Markdown on the clipboard. Selecting a rendered equation copies its delimiters and LaTeX. |
+| Paste in prose, math, or code | Insert plain text at the caret or replace the selection. One undo restores the previous text. |
+| Tab or Shift+Tab inside a code block | Indent or unindent the selected code lines. Backspace in leading spaces moves to the preceding indent stop. |
+| Ctrl+L, Ctrl+Shift+D, Ctrl+Shift+K | Select whole lines, duplicate the selection or current line, or delete the touched lines. Alt+Up and Alt+Down move them. |
+| Ctrl+F, then F3 or Shift+F3 | Search for the selected text and jump to the next or previous match. |
 | Move into emphasis, a heading or a link | Edit the Markdown delimiters in place. Hold Ctrl while clicking a link to follow it. |
 | Press Enter in prose | Start a paragraph. Inside a list or quotation, Enter continues the marker. Enter on an empty item exits it. |
 | Type three backticks and press Enter | Insert a matching fence. The language selector at the bottom of the editor sets the fence info string and highlighting. |
