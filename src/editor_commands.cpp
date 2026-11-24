@@ -228,6 +228,21 @@ void Editor::format(const std::string &before, const std::string &after, bool pr
             closing.insert(0, " ");
         }
     }
+    // Match the marker lines themselves so adjacent paragraph separators survive unwrapping.
+    if ((before == "\n$$\n" || before == "\n```\n") && before == after) {
+        auto left = opening.substr(1);
+        auto right = closing.substr(0, closing.size() - 1);
+        int start = range.a - int(left.size()), end = range.b + int(right.size());
+        if (start >= 0 && end <= int(contents.size()) &&
+            (start == 0 || contents[start - 1] == '\n') &&
+            (end == int(contents.size()) || contents[end] == '\n') &&
+            contents.compare(start, left.size(), left) == 0 &&
+            contents.compare(range.b, right.size(), right) == 0) {
+            replace({start, end}, content);
+            select_bytes({start, start + int(content.size())});
+            return;
+        }
+    }
     if (!content.empty() && !closing.empty() && range.a >= int(opening.size()) &&
         contents.compare(range.a - opening.size(), opening.size(), opening) == 0 &&
         contents.compare(range.b, closing.size(), closing) == 0) {

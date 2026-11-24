@@ -590,6 +590,12 @@ int main(int argc, char **argv) {
     editor.load("before `foo bar` after", ".");
     editor.jump(11);
     assert(!editor.enter());
+    editor.load("x", ".");
+    editor.select_lines();
+    editor.format("\n$$\n", "\n$$\n");
+    assert(editor.text() == "$$\nx\n$$");
+    editor.format("\n$$\n", "\n$$\n");
+    assert(editor.text() == "x");
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);
