@@ -105,6 +105,20 @@ int main() {
     command("win.source");
     auto view = descendant(GTK_WIDGET(main), [](GtkWidget *w) { return GTK_SOURCE_IS_VIEW(w); });
     auto buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
+    command("win.select-all");
+    assert(gtk_text_buffer_get_has_selection(buffer));
+    command("win.copy");
+    command("win.cut");
+    assert(buffer_text(buffer).empty());
+    command("win.paste");
+    for (int i = 0; i < 100 && buffer_text(buffer).empty(); ++i) {
+        settle();
+        g_usleep(1000);
+    }
+    assert(buffer_text(buffer) == "original\n");
+    GtkTextIter home;
+    gtk_text_buffer_get_start_iter(buffer, &home);
+    gtk_text_buffer_place_cursor(buffer, &home);
     gtk_text_buffer_begin_user_action(buffer);
     gtk_text_buffer_insert_at_cursor(buffer, "draft ", -1);
     gtk_text_buffer_end_user_action(buffer);

@@ -238,15 +238,36 @@ class Window : public std::enable_shared_from_this<Window> {
         g_menu_append_section(model, nullptr, G_MENU_MODEL(section));
         g_object_unref(section);
         section = g_menu_new();
-        action(section, "Undo", "undo", "<Control>z", [this] { editor.undo(false); });
-        action(section, "Redo", "redo", "<Control><Shift>z", [this] { editor.undo(true); });
+        auto edit = g_menu_new();
+        action(edit, "Undo", "undo", "<Control>z", [this] { editor.undo(false); });
+        action(edit, "Redo", "redo", "<Control><Shift>z", [this] { editor.undo(true); });
         const char *redo_keys[] = {"<Control><Shift>z", "<Control>y", nullptr};
         gtk_application_set_accels_for_action(app, "win.redo", redo_keys);
-        action(section, "Select Lines", "select-lines", "<Control>l", [this] { editor.select_lines(); });
-        action(section, "Duplicate", "duplicate", "<Control><Shift>d", [this] { editor.duplicate(); });
-        action(section, "Delete Lines", "delete-lines", "<Control><Shift>k", [this] { editor.delete_lines(); });
-        action(section, "Move Lines Up", "move-up", "<Alt>Up", [this] { editor.move_lines(false); });
-        action(section, "Move Lines Down", "move-down", "<Alt>Down", [this] { editor.move_lines(true); });
+        action(edit, "Select Lines", "select-lines", "<Control>l", [this] { editor.select_lines(); });
+        action(edit, "Duplicate", "duplicate", "<Control><Shift>d", [this] { editor.duplicate(); });
+        action(edit, "Delete Lines", "delete-lines", "<Control><Shift>k", [this] { editor.delete_lines(); });
+        action(edit, "Move Lines Up", "move-up", "<Alt>Up", [this] { editor.move_lines(false); });
+        action(edit, "Move Lines Down", "move-down", "<Alt>Down", [this] { editor.move_lines(true); });
+        for (auto name : {"cut", "copy", "paste"}) {
+            std::string label = name;
+            label[0] = g_ascii_toupper(label[0]);
+            action(edit, label.c_str(), name, nullptr, [this, name] {
+                auto focus = gtk_window_get_focus(window);
+                if (GTK_IS_EDITABLE(focus))
+                    gtk_widget_activate_action(focus, ("clipboard." + std::string(name)).c_str(), nullptr);
+                else
+                    g_signal_emit_by_name(editor.active_view(), (std::string(name) + "-clipboard").c_str());
+            });
+        }
+        action(edit, "Select All", "select-all", nullptr, [this] {
+            auto focus = gtk_window_get_focus(window);
+            if (GTK_IS_EDITABLE(focus))
+                gtk_editable_select_region(GTK_EDITABLE(focus), 0, -1);
+            else
+                g_signal_emit_by_name(editor.active_view(), "select-all", true);
+        });
+        g_menu_append_submenu(model, "Edit", G_MENU_MODEL(edit));
+        g_object_unref(edit);
         action(section, "Next Match", "find-next", "F3", [this] { repeat_find(true); });
         action(section, "Previous Match", "find-previous", "<Shift>F3", [this] { repeat_find(false); });
         action(section, "Find…", "find", "<Control>f", [this] {
