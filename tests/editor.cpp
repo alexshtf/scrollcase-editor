@@ -583,12 +583,6 @@ int main(int argc, char **argv) {
     gtk_text_buffer_select_range(b, &indent_b, &indent_a);
     assert(editor.indent_code() && editor.text() == "~~~\n    α\n      β\n~~~");
     assert(editor.indent_code(true) && editor.text() == "~~~\nα\n  β\n~~~");
-    auto long_item = "- " + std::string(50000, 'x');
-    editor.load(long_item, ".");
-    GtkTextIter item_end;
-    gtk_text_buffer_get_end_iter(b, &item_end);
-    gtk_text_buffer_place_cursor(b, &item_end);
-    assert(editor.enter() && editor.text() == long_item + "\n- ");
     editor.load("before `foo bar` after", ".");
     editor.jump(11);
     assert(!editor.enter());
@@ -619,6 +613,14 @@ int main(int argc, char **argv) {
     gtk_window_set_default_size(GTK_WINDOW(win), 800, 500);
     gtk_window_present(GTK_WINDOW(win));
     render_frames(50);
+    std::string long_item = "-";
+    for (int i = 0; i < 10000; ++i)
+        long_item += " word";
+    editor.load(long_item, ".");
+    GtkTextIter item_end;
+    gtk_text_buffer_get_end_iter(b, &item_end);
+    gtk_text_buffer_place_cursor(b, &item_end);
+    assert(editor.enter() && editor.text() == long_item + "\n- ");
     check_math_layout();
     check_picture_resolution();
     check_code_spacing(editor);
