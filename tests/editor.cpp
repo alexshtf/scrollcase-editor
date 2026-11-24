@@ -585,7 +585,9 @@ int main(int argc, char **argv) {
     assert(editor.indent_code(true) && editor.text() == "~~~\nα\n  β\n~~~");
     auto long_item = "- " + std::string(50000, 'x');
     editor.load(long_item, ".");
-    editor.jump(long_item.size());
+    GtkTextIter item_end;
+    gtk_text_buffer_get_end_iter(b, &item_end);
+    gtk_text_buffer_place_cursor(b, &item_end);
     assert(editor.enter() && editor.text() == long_item + "\n- ");
     editor.load("before `foo bar` after", ".");
     editor.jump(11);
