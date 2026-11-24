@@ -244,6 +244,7 @@ class Window : public std::enable_shared_from_this<Window> {
         action(format, "Italic", "italic", "<Control>i", [this] { editor.format("*", "*"); });
         action(format, "Inline Code", "inline-code", "<Control>e", [this] { editor.format("`", "`"); });
         action(format, "Strikethrough", "strike", nullptr, [this] { editor.format("~~", "~~"); });
+        action(format, "Inline Math", "inline-math", nullptr, [this] { editor.format("$", "$"); });
         action(format, "Link", "link", "<Control>k", [this] { editor.format("[", "](url)"); });
         action(format, "Heading", "heading", "<Control>1", [this] { editor.format("# ", "", true); });
         action(format, "Quote", "quote", nullptr, [this] { editor.format("> ", "", true); });
