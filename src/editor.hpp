@@ -99,6 +99,7 @@ class Editor {
     void select_bytes(Range range);
     void copy(bool cut);
     void paste();
+    bool erase_code_indent();
     std::shared_ptr<int> document_session = std::make_shared<int>(0);
     int source_offset(GtkTextIter) const;
     std::vector<int> offsets;

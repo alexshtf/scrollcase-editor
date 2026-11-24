@@ -313,6 +313,27 @@ bool Editor::indent_code(bool outdent) {
     }
     return false;
 }
+bool Editor::erase_code_indent() {
+    auto selection = selection_range();
+    if (selection.a != selection.b)
+        return false;
+    for (const auto &code : doc.code) {
+        if (!code.body.contains(selection.a))
+            continue;
+        auto line = line_range();
+        int pos = selection.a;
+        int start = pos;
+        while (start > line.a && contents[start - 1] == ' ')
+            --start;
+        if (start != line.a || start == pos)
+            return false;
+        int count = (pos - start - 1) % 4 + 1;
+        replace({pos - count, pos}, "");
+        return true;
+    }
+    return false;
+}
+
 bool Editor::enter() {
     if (source)
         return false;
