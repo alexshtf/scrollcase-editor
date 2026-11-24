@@ -468,6 +468,9 @@ int main(int argc, char **argv) {
     editor.load("one\n  \ntwo", ".");
     editor.jump(6);
     assert(!editor.enter());
+    editor.load("before $xy$ after", ".");
+    editor.jump(9);
+    assert(!editor.enter());
     editor.load("café here", ".");
     editor.jump(5);
     editor.format("# ", "", true);

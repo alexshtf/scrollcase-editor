@@ -225,6 +225,8 @@ bool Editor::enter() {
         if (c.range.contains(p))
             return false;
     for (auto &o : doc.objects) {
+        if (o.kind == Kind::InlineMath && o.range.a < p && p < o.range.b)
+            return false;
         if (o.kind != Kind::DisplayMath || !o.range.contains(p))
             continue;
         if (o.quoted && p < o.range.b && o.display_lines.b > o.display_lines.a) {
