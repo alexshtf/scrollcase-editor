@@ -518,6 +518,15 @@ void Editor::toggle() {
     int old_y;
     gtk_text_view_get_line_at_y(old_view, &top, visible.y, &old_y);
     int cursor = source_offset(ins), bound = source_offset(sel), first = source_offset(top);
+    if (!source && gtk_text_iter_compare(&ins, &sel) != 0) {
+        auto range = selection_range();
+        auto char_offset = [&](int byte) {
+            return int(std::lower_bound(offsets.begin(), offsets.end(), byte) - offsets.begin());
+        };
+        bool backwards = gtk_text_iter_compare(&ins, &sel) < 0;
+        cursor = char_offset(backwards ? range.a : range.b);
+        bound = char_offset(backwards ? range.b : range.a);
+    }
     source = !source;
     if (source && !gtk_source_buffer_get_language(GTK_SOURCE_BUFFER(history)))
         gtk_source_buffer_set_language(GTK_SOURCE_BUFFER(history), language("markdown"));

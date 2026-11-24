@@ -276,6 +276,45 @@ static void check_code_undo(Editor &editor) {
 
 // The preview inserts GTK child anchors among editable UTF-8 characters.
 // Exercise the source-offset mapping and history through public editing commands.
+static void select_first_preview(Editor &editor) {
+    auto buffer = editor.active_buffer();
+    GtkTextIter at;
+    gtk_text_buffer_get_start_iter(buffer, &at);
+    while (!gtk_text_iter_get_child_anchor(&at))
+        assert(gtk_text_iter_forward_char(&at));
+    auto end = at;
+    gtk_text_iter_forward_char(&end);
+    gtk_text_buffer_select_range(buffer, &end, &at);
+}
+
+static void check_clipboard(Editor &editor) {
+    const std::string document = "prose $x^2$\n\n~~~tex\nα\n~~~";
+    editor.load(document, ".");
+    editor.refresh();
+    select_first_preview(editor);
+    g_signal_emit_by_name(editor.active_view(), "copy-clipboard");
+    editor.toggle();
+    assert(selected(editor.active_buffer()) == "$x^2$");
+    editor.jump(document.find("α"));
+    g_signal_emit_by_name(editor.active_view(), "paste-clipboard");
+    render_frames(120);
+    assert(editor.text() == "prose $x^2$\n\n~~~tex\n$x^2$α\n~~~");
+    editor.undo(false);
+    assert(editor.text() == document);
+    editor.toggle();
+    editor.jump(document.find("2"));
+    gdk_clipboard_set_text(gtk_widget_get_clipboard(editor.active_view()), "a\r\nb\rc");
+    g_signal_emit_by_name(editor.active_view(), "paste-clipboard");
+    render_frames(100);
+    assert(editor.text() == "prose $x^a\nb\nc2$\n\n~~~tex\nα\n~~~");
+    editor.undo(false);
+    assert(editor.text() == document);
+    g_signal_emit_by_name(editor.active_view(), "paste-clipboard");
+    editor.load("another document", ".");
+    render_frames(100);
+    assert(editor.text() == "another document");
+}
+
 int main(int argc, char **argv) {
     FileFormat format;
     std::string disk = "\xef\xbb\xbf# Title\r\ncafé\r\n";
@@ -507,6 +546,7 @@ int main(int argc, char **argv) {
     check_picture_resolution();
     check_code_spacing(editor);
     check_code_undo(editor);
+    check_clipboard(editor);
     std::string article;
     for (int i = 0; i < 75; ++i)
         article += "## A section\n\nA café with $x_{t+1}$ and **emphasis**.\n\n";
