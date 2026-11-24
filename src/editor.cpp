@@ -105,6 +105,7 @@ Editor::Editor() {
     gtk_source_view_set_tab_width(GTK_SOURCE_VIEW(source_view), 4);
     gtk_source_view_set_auto_indent(GTK_SOURCE_VIEW(source_view), true);
     gtk_source_view_set_smart_backspace(GTK_SOURCE_VIEW(source_view), true);
+    gtk_source_view_set_smart_home_end(GTK_SOURCE_VIEW(source_view), GTK_SOURCE_SMART_HOME_END_BEFORE);
     gtk_source_view_set_insert_spaces_instead_of_tabs(GTK_SOURCE_VIEW(source_view), true);
     gtk_source_view_set_show_line_numbers(GTK_SOURCE_VIEW(source_view), true);
     auto source_scroll = gtk_scrolled_window_new();
