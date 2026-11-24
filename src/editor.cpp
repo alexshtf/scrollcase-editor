@@ -207,7 +207,8 @@ Editor::Editor() {
                      this);
     g_signal_connect_swapped(b, "end-user-action", G_CALLBACK(gtk_text_buffer_end_user_action), history);
     for (auto sig : {"copy-clipboard", "cut-clipboard"}) {
-        g_signal_connect(view, sig, G_CALLBACK(+[](GtkTextView *v, gpointer data) {
+        for (auto widget : {view, source_view})
+            g_signal_connect(widget, sig, G_CALLBACK(+[](GtkTextView *v, gpointer data) {
                              auto name = g_signal_name(g_signal_get_invocation_hint(v)->signal_id);
                              g_signal_stop_emission_by_name(v, name);
                              static_cast<Editor *>(data)->copy(g_str_equal(name, "cut-clipboard"));
