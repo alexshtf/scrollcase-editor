@@ -182,6 +182,8 @@ Editor::Editor() {
                          auto e = static_cast<Editor *>(data);
                          if (e->refreshing)
                              return;
+                         if (!e->changed && !e->replacing)
+                             e->include_previews(*from, *to);
                          int a = e->source_offset(*from);
                          int z = e->source_offset(*to);
                          GtkTextIter first;
@@ -584,7 +586,9 @@ void Editor::replace(Range r, const std::string &content) {
     auto b = active_buffer();
     auto a = iter(r.a), z = iter(r.b);
     gtk_text_buffer_begin_user_action(b);
+    replacing = true;
     gtk_text_buffer_delete(b, &a, &z);
+    replacing = false;
     gtk_text_buffer_insert(b, &a, content.c_str(), content.size());
     gtk_text_buffer_place_cursor(b, &a);
     gtk_text_buffer_end_user_action(b);

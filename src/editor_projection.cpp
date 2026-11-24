@@ -286,24 +286,30 @@ struct AnchorInfo {
     Range range;
     GtkWidget *area;
 };
+void Editor::include_previews(GtkTextIter &a, GtkTextIter &b) const {
+    if (gtk_text_iter_compare(&a, &b) >= 0 || source)
+        return;
+    auto first = a, last = b;
+    for (auto anchor : anchors) {
+        GtkTextIter at;
+        gtk_text_buffer_get_iter_at_child_anchor(active_buffer(), &at, anchor);
+        if (!gtk_text_iter_in_range(&at, &first, &last))
+            continue;
+        auto info = static_cast<AnchorInfo *>(g_object_get_data(G_OBJECT(anchor), "preview"));
+        auto start = iter(info->range.a), end = iter(info->range.b);
+        if (gtk_text_iter_compare(&start, &a) < 0)
+            a = start;
+        if (gtk_text_iter_compare(&end, &b) > 0)
+            b = end;
+    }
+}
 Range Editor::selection_range() {
     if (changed)
         refresh();
     GtkTextIter a, b;
     gtk_text_buffer_get_selection_bounds(active_buffer(), &a, &b);
-    Range result{byte(a), byte(b)};
-    if (!source && gtk_text_iter_compare(&a, &b) < 0) {
-        for (auto anchor : anchors) {
-            GtkTextIter at;
-            gtk_text_buffer_get_iter_at_child_anchor(active_buffer(), &at, anchor);
-            if (gtk_text_iter_in_range(&at, &a, &b)) {
-                auto info = static_cast<AnchorInfo *>(g_object_get_data(G_OBJECT(anchor), "preview"));
-                result.a = std::min(result.a, info->range.a);
-                result.b = std::max(result.b, info->range.b);
-            }
-        }
-    }
-    return result;
+    include_previews(a, b);
+    return {byte(a), byte(b)};
 }
 static void size_preview(GtkWidget *area, const Visual &image, bool display, int available, int zoom) {
     double scale = std::min(zoom / 100., double(available) / std::max(1, image.width));

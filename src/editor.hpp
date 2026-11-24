@@ -88,6 +88,8 @@ class Editor {
     GtkWidget *cell_entry = nullptr;
     void close_cell();
     void edit_cell(GtkWidget *, Range, double, double);
+    bool replacing = false;
+    void include_previews(GtkTextIter &a, GtkTextIter &b) const;
     Range selection_range();
     void copy(bool cut);
     void paste();

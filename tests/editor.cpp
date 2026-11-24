@@ -309,6 +309,17 @@ static void check_clipboard(Editor &editor) {
     assert(editor.text() == "prose $x^a\nb\nc2$\n\n~~~tex\nα\n~~~");
     editor.undo(false);
     assert(editor.text() == document);
+    editor.jump(0);
+    editor.refresh();
+    select_first_preview(editor);
+    auto buffer = editor.active_buffer();
+    gtk_text_buffer_begin_user_action(buffer);
+    gtk_text_buffer_delete_selection(buffer, true, true);
+    gtk_text_buffer_insert_at_cursor(buffer, "formula", -1);
+    gtk_text_buffer_end_user_action(buffer);
+    assert(editor.text() == "prose formula\n\n~~~tex\nα\n~~~");
+    editor.undo(false);
+    assert(editor.text() == document);
     g_signal_emit_by_name(editor.active_view(), "paste-clipboard");
     editor.load("another document", ".");
     render_frames(100);
