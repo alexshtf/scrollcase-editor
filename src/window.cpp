@@ -1,6 +1,7 @@
 #include "file_format.hpp"
 #include "filename_dialog.hpp"
 #include "local_link.hpp"
+#include "image_asset.hpp"
 #include "ui_signal.hpp"
 #include "window.hpp"
 #include "editor.hpp"
@@ -243,6 +244,11 @@ class Window : public std::enable_shared_from_this<Window> {
         action(section, "Save As…", "save-as", "<Control><Shift>s", [this] { write(true); });
         g_menu_append_section(model, nullptr, G_MENU_MODEL(section));
         g_object_unref(section);
+        auto image_menu = g_menu_new();
+        action(image_menu, "Insert image asset", "insert-image-asset", nullptr, [this] { choose_image_asset(); });
+        g_menu_append_section(model, nullptr, G_MENU_MODEL(image_menu));
+        editor.add_context_menu(G_MENU_MODEL(image_menu));
+        g_object_unref(image_menu);
         section = g_menu_new();
         auto edit = g_menu_new();
         action(edit, "Undo", "undo", "<Control>z", [this] { undo(false); });
@@ -304,7 +310,7 @@ class Window : public std::enable_shared_from_this<Window> {
         g_menu_append_submenu(model, "Format", G_MENU_MODEL(format));
         g_object_unref(format);
         document_actions = {"select-lines", "duplicate", "delete-lines", "move-up", "move-down",
-                            "bold", "italic", "inline-code", "strike", "inline-math", "link",
+                            "bold", "italic", "inline-code", "strike", "inline-math", "link", "insert-image-asset",
                             "heading", "quote", "bullets", "task", "code", "equation", "table"};
         g_signal_connect_swapped(window, "notify::focus-widget", G_CALLBACK(+[](Window *w) {
             bool enabled = !GTK_IS_EDITABLE(gtk_window_get_focus(w->window));
@@ -448,63 +454,107 @@ class Window : public std::enable_shared_from_this<Window> {
             new Pending{weak_from_this(), std::move(next)});
         g_object_unref(d);
     }
-    void choose(bool folder, bool for_new_file = false) {
+    enum class Picker { Document, Folder, Image };
+    void pick_path(Picker kind, const char *title, const fs::path &initial,
+                   std::function<void(const fs::path &)> chosen) {
         auto d = gtk_file_dialog_new();
-        gtk_file_dialog_set_title(d, for_new_file ? "Choose a Folder for the New File"
-                                     : folder     ? "Open Folder"
-                                                  : "Open Markdown File");
-        if (!folder) {
+        gtk_file_dialog_set_title(d, title);
+        if (kind != Picker::Folder) {
             auto filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
-            auto text = gtk_file_filter_new();
-            gtk_file_filter_set_name(text, "Markdown and text files");
-            for (auto suffix : {"md", "markdown", "mdown", "mkd", "txt"})
-                gtk_file_filter_add_suffix(text, suffix);
-            g_list_store_append(filters, text);
-            auto all = gtk_file_filter_new();
-            gtk_file_filter_set_name(all, "All files");
-            gtk_file_filter_add_pattern(all, "*");
-            g_list_store_append(filters, all);
+            auto filter = gtk_file_filter_new();
+            if (kind == Picker::Image) {
+                gtk_file_filter_set_name(filter, "Images");
+                gtk_file_filter_add_mime_type(filter, "image/*");
+            } else {
+                gtk_file_filter_set_name(filter, "Markdown and text files");
+                for (auto suffix : {"md", "markdown", "mdown", "mkd", "txt"})
+                    gtk_file_filter_add_suffix(filter, suffix);
+            }
+            g_list_store_append(filters, filter);
+            if (kind == Picker::Document) {
+                auto all = gtk_file_filter_new();
+                gtk_file_filter_set_name(all, "All files");
+                gtk_file_filter_add_pattern(all, "*");
+                g_list_store_append(filters, all);
+                g_object_unref(all);
+            }
             gtk_file_dialog_set_filters(d, G_LIST_MODEL(filters));
-            gtk_file_dialog_set_default_filter(d, text);
-            g_object_unref(all);
-            g_object_unref(text);
+            gtk_file_dialog_set_default_filter(d, filter);
+            g_object_unref(filter);
             g_object_unref(filters);
         }
-        if (!root.empty()) {
-            auto base = g_file_new_for_path(root.c_str());
+        if (!initial.empty()) {
+            auto base = g_file_new_for_path(initial.c_str());
             gtk_file_dialog_set_initial_folder(d, base);
             g_object_unref(base);
         }
         struct Request {
             std::weak_ptr<Window> owner;
-            bool folder, for_new_file;
+            Picker kind;
+            std::function<void(const fs::path &)> chosen;
         };
         auto cb = +[](GObject *obj, GAsyncResult *res, gpointer data) {
             std::unique_ptr<Request> rq(static_cast<Request *>(data));
             auto w = rq->owner.lock();
             if (!w)
                 return;
-            auto file = rq->folder
-                            ? gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(obj), res, nullptr)
-                            : gtk_file_dialog_open_finish(GTK_FILE_DIALOG(obj), res, nullptr);
-            if (!file)
+            GError *error = nullptr;
+            auto file = rq->kind == Picker::Folder
+                            ? gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(obj), res, &error)
+                            : gtk_file_dialog_open_finish(GTK_FILE_DIALOG(obj), res, &error);
+            if (!file) {
+                if (error && !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED))
+                    w->error(error->message);
+                g_clear_error(&error);
                 return;
+            }
             auto path = g_file_get_path(file);
             g_object_unref(file);
-            if (path) {
-                if (rq->for_new_file)
-                    w->new_file(path);
-                else
-                    w->open(path);
-                g_free(path);
-            }
+            if (path)
+                rq->chosen(path);
+            else
+                w->error("Choose a local file or folder.");
+            g_free(path);
         };
-        if (folder)
-            gtk_file_dialog_select_folder(d, window, nullptr, cb,
-                                          new Request{weak_from_this(), true, for_new_file});
+        auto request = new Request{weak_from_this(), kind, std::move(chosen)};
+        if (kind == Picker::Folder)
+            gtk_file_dialog_select_folder(d, window, nullptr, cb, request);
         else
-            gtk_file_dialog_open(d, window, nullptr, cb, new Request{weak_from_this(), false, false});
+            gtk_file_dialog_open(d, window, nullptr, cb, request);
         g_object_unref(d);
+    }
+    void choose(bool folder) {
+        pick_path(folder ? Picker::Folder : Picker::Document, folder ? "Open Folder" : "Open Markdown File",
+                  root, [this](const fs::path &selected) { open(selected); });
+    }
+    void choose_image_asset() {
+        if (editor.workspace.empty()) {
+            pick_path(Picker::Folder, "Choose the Site Folder for Image Assets", {},
+                      [this, selection = editor.bookmark_selection()](const fs::path &site) {
+                          if (selection()) {
+                              open(site);
+                              pick_image_asset(selection);
+                          }
+                      });
+        } else
+            pick_image_asset(editor.bookmark_selection());
+    }
+    void pick_image_asset(Editor::SelectionBookmark selection) {
+        fs::path site = editor.workspace;
+        std::error_code ec;
+        auto initial = fs::is_directory(site / "assets", ec) ? site / "assets" : site;
+        pick_path(Picker::Image, "Insert image asset", initial,
+                  [this, site, selection](const fs::path &file) {
+                      auto target = selection();
+                      if (!target || site != editor.workspace)
+                          return;
+                      try {
+                          editor.replace(*target, import_image_asset(file, site));
+                          gtk_widget_grab_focus(editor.active_view());
+                      } catch (const std::exception &e) {
+                          error(e.what());
+                      }
+                  });
     }
     void jump_to_heading(const std::string &fragment) {
         if (fragment.empty())
@@ -536,7 +586,8 @@ class Window : public std::enable_shared_from_this<Window> {
     }
     void new_file(const fs::path &dir) {
         if (dir.empty()) {
-            choose(true, true);
+            pick_path(Picker::Folder, "Choose a Folder for the New File", root,
+                      [this](const fs::path &folder) { new_file(folder); });
             return;
         }
         prompt_filename(window, dir, {},
@@ -978,7 +1029,8 @@ class Window : public std::enable_shared_from_this<Window> {
         }
     }
     void tree() {
-        editor.set_location(path.empty() ? root.string() : path.parent_path().string(), root.string());
+        auto folder = path.empty() ? root : path.parent_path();
+        editor.set_location(folder.string(), site_root(folder, root).string());
         clear(files);
         if (root.empty())
             return;

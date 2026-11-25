@@ -1,3 +1,11 @@
+scrollcase-editor (0.2.8) unstable; urgency=medium
+
+  * Add Insert image asset to the main and editor context menus.
+    Import images into the site's assets folder and insert Jekyll
+    absolute_url image references in Write and Source modes.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Wed, 25 Nov 2026 18:52:51 +0200
+
 scrollcase-editor (0.2.7) unstable; urgency=medium
 
   * Bundle the GTK stylesheet as a resource, group its rules by UI area,

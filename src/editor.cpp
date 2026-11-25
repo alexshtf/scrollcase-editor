@@ -303,6 +303,18 @@ Editor::Editor() {
     sync_theme();
     queue(true);
 }
+void Editor::add_context_menu(GMenuModel *section) {
+    for (auto widget : {view, source_view}) {
+        auto tv = GTK_TEXT_VIEW(widget);
+        auto menu = g_menu_new();
+        if (auto existing = gtk_text_view_get_extra_menu(tv))
+            g_menu_append_section(menu, nullptr, existing);
+        g_menu_append_section(menu, nullptr, section);
+        gtk_text_view_set_extra_menu(tv, G_MENU_MODEL(menu));
+        g_object_unref(menu);
+    }
+}
+
 void Editor::sync_theme() {
     if (!named("formula-source"))
         return;

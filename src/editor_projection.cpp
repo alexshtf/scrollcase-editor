@@ -177,16 +177,17 @@ void Editor::refresh() {
         auto existing = used.find(key);
         auto cached = pictures.find(key);
         auto drawable = o;
+        const std::string *base = &folder;
         if (o.kind == Kind::Picture && !workspace.empty() && !o.value.empty() && o.value[0] == '/') {
             std::error_code ec;
-            if (!std::filesystem::is_regular_file(o.value, ec))
-                drawable.value =
-                    (std::filesystem::path(workspace) / std::filesystem::path(o.value).relative_path())
-                        .string();
+            if (!std::filesystem::is_regular_file(o.value, ec)) {
+                drawable.value = std::filesystem::path(o.value).relative_path().string();
+                base = &workspace;
+            }
         }
         auto vis = existing != used.end()     ? existing->second
                    : cached != pictures.end() ? cached->second
-                                              : paint_object(drawable, folder, render_width, dark,
+                                              : paint_object(drawable, *base, render_width, dark,
                                                              prose_family, monitor_scale * zoom / 100.);
         if (cached == pictures.end() && existing == used.end())
             vis.depth = std::lround(vis.depth * zoom / 100.);

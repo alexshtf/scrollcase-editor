@@ -3,6 +3,7 @@
 #include "../src/local_link.hpp"
 #include "../src/filename_dialog.hpp"
 #include "../src/file_format.hpp"
+#include "../src/image_asset.hpp"
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
@@ -195,8 +196,22 @@ static void check_picture_resolution() {
             gdk_texture_downloader_free(reader);
         }
     }
-    std::filesystem::remove(file);
-    std::filesystem::remove(dir);
+    auto site = dir / "my site";
+    auto posts = site / "_posts";
+    std::filesystem::create_directories(posts);
+    assert(site_root(posts, posts) == site);
+    assert(import_image_asset(file, site) == "![stripes]({{ \"assets/stripes.png\" | absolute_url }})");
+    auto copied = site / "assets/stripes.png";
+    assert(std::filesystem::file_size(copied) == std::filesystem::file_size(file));
+    assert(import_image_asset(copied, site) == "![stripes]({{ \"assets/stripes.png\" | absolute_url }})");
+    assert(import_image_asset(file, site) == "![stripes]({{ \"assets/stripes-2.png\" | absolute_url }})");
+    auto nested = site / "assets/plots/λ [1]#%.png";
+    std::filesystem::create_directories(nested.parent_path());
+    std::filesystem::rename(copied, nested);
+    auto doc = parse_markdown(import_image_asset(nested, site));
+    assert(doc.objects.size() == 1 && doc.objects[0].description == "λ [1]#%");
+    assert(doc.objects[0].value == "/assets/plots/%CE%BB%20%5B1%5D%23%25.png");
+    std::filesystem::remove_all(dir);
 }
 
 static void check_code_spacing(Editor &editor) {

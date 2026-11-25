@@ -71,7 +71,7 @@ void Editor::copy(bool cut) {
     if (cut)
         replace(range, "");
 }
-void Editor::paste() {
+Editor::SelectionBookmark Editor::bookmark_selection() {
     auto target = selection_range();
     struct Request {
         Editor *editor;
@@ -90,22 +90,35 @@ void Editor::paste() {
         gtk_text_buffer_get_iter_at_offset(history, &at, offset);
         return gtk_text_buffer_create_mark(history, nullptr, &at, left);
     };
-    auto request = new Request{this, document_session, GTK_TEXT_BUFFER(g_object_ref(history)),
-                               bookmark(target.a, false), bookmark(target.b, target.a != target.b)};
+    std::shared_ptr<Request> request(new Request{this, document_session, GTK_TEXT_BUFFER(g_object_ref(history)),
+                                                 bookmark(target.a, false), bookmark(target.b, target.a != target.b)});
+    return [request]() -> std::optional<Range> {
+        if (request->session.expired())
+            return std::nullopt;
+        auto e = request->editor;
+        if (e->changed)
+            e->refresh();
+        auto position = [&](GtkTextMark *mark) {
+            GtkTextIter at;
+            gtk_text_buffer_get_iter_at_mark(request->buffer, &at, mark);
+            return e->byte(at);
+        };
+        int start = position(request->start);
+        return Range{start, std::max(start, position(request->end))};
+    };
+}
+
+void Editor::paste() {
+    struct Paste {
+        Editor *editor;
+        SelectionBookmark selection;
+    };
     gdk_clipboard_read_text_async(gtk_widget_get_clipboard(active_view()), nullptr,
         +[](GObject *object, GAsyncResult *result, gpointer data) {
-            std::unique_ptr<Request> request(static_cast<Request *>(data));
+            std::unique_ptr<Paste> request(static_cast<Paste *>(data));
             auto text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(object), result, nullptr);
-            if (text && *text && !request->session.expired()) {
+            if (auto target = request->selection(); text && *text && target) {
                 auto e = request->editor;
-                if (e->changed)
-                    e->refresh();
-                auto position = [&](GtkTextMark *mark) {
-                    GtkTextIter at;
-                    gtk_text_buffer_get_iter_at_mark(request->buffer, &at, mark);
-                    return e->byte(at);
-                };
-                int start = position(request->start);
                 std::string normalized;
                 for (auto p = text; *p; ++p) {
                     if (*p == '\r') {
@@ -115,12 +128,12 @@ void Editor::paste() {
                     } else
                         normalized += *p;
                 }
-                e->replace({start, std::max(start, position(request->end))}, normalized);
+                e->replace(*target, normalized);
                 gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(e->active_view()),
                                                    gtk_text_buffer_get_insert(e->active_buffer()));
             }
             g_free(text);
-        }, request);
+        }, new Paste{this, bookmark_selection()});
 }
 static size_t longest_backticks(const std::string &text) {
     size_t longest = 0, run = 0;

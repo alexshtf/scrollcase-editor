@@ -43,6 +43,10 @@ class Editor {
     const std::string &code_font() const {
         return code_family;
     }
+    using SelectionBookmark = std::function<std::optional<Range>()>;
+    SelectionBookmark bookmark_selection();
+    void replace(Range, const std::string &);
+    void add_context_menu(GMenuModel *section);
     void select_lines();
     void duplicate();
     void delete_lines();
@@ -136,5 +140,4 @@ class Editor {
     std::unordered_map<std::string, std::vector<Token>> tokens;
     static GtkSourceLanguage *language(std::string id);
     void color_code(const CodeBlock &);
-    void replace(Range, const std::string &);
 };

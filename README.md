@@ -25,12 +25,13 @@ The first build fetches a pinned revision of MicroTeX. The build keeps its math 
 
 Run `make deb` from the checkout. This uses `dpkg-dev` and the build dependencies above and prints the path to `build/scrollcase-editor_<version>_<architecture>.deb`. Building the package runs as your regular user. The package includes the GNOME launcher and the math fonts and declares the runtime libraries detected on the build system.
 
-To install it, pass the printed path to `sudo apt install`, for example `sudo apt install ./build/scrollcase-editor_0.2.7_amd64.deb`. Set the version for a new release in `debian/changelog`.
+To install it, pass the printed path to `sudo apt install`, for example `sudo apt install ./build/scrollcase-editor_0.2.8_amd64.deb`. Set the version for a new release in `debian/changelog`.
 
 ## Editing
 
 | Interaction | Result |
 | --- | --- |
+| Choose **Insert image asset** from the main menu or the editor’s right-click menu | Pick an image to insert at the cursor or replace the selection in Write or Source mode. Scrollcase generates `![plot]({{ "assets/plot.png" \| absolute_url }})`. Images outside the site’s `assets/` folder are copied there with an available filename. |
 | Ctrl+A in a code block or display equation | Select the block contents. The surrounding fences or math delimiters stay in place when you type over the selection. |
 | Copy or cut a selection | Put the selected Markdown on the clipboard. Selecting a rendered equation copies its delimiters and LaTeX. |
 | Click **Copy code** in the right margin of a code block in Write mode | Copy the code body, including indentation and blank lines. Markdown fences and the language specifier are omitted. |
