@@ -23,34 +23,7 @@ int main(int argc, char **argv) {
                          gtk_window_set_default_icon_name(g_application_get_application_id(G_APPLICATION(app)));
                          init_math(res.string());
                          auto css = gtk_css_provider_new();
-                         gtk_css_provider_load_from_string(css, R"CSS(
-.scrollcase-editor headerbar {background:mix(@theme_bg_color,@theme_base_color,.72);border-bottom:1px solid alpha(@theme_fg_color,.12);box-shadow:none;padding:4px 10px;}
-.brand {font-family:Lato,sans-serif;font-weight:800;font-size:18px;letter-spacing:-.5px;margin-right:7px;}
-.breadcrumb,.file-date {font-size:11px;color:alpha(@theme_fg_color,.65);}
-.segments,.rail-tabs {background:alpha(@theme_fg_color,.065);border-radius:8px;padding:3px;}
-.segments button,.rail-tabs button {background:transparent;box-shadow:none;border:0;border-radius:5px;padding:4px 11px;min-height:20px;color:alpha(@theme_fg_color,.72);}
-.segments button:checked,.rail-tabs button:checked {background:@theme_base_color;color:@theme_fg_color;box-shadow:0 1px 3px alpha(black,.14);font-weight:bold;}
-.sidebar-panel {background:mix(@theme_bg_color,#619682,.065);}
-.rail-tabs {margin-left:12px;margin-right:12px;}
-.folder-picker {margin:13px 10px 0;padding:8px 10px;border:0;border-radius:7px;background:transparent;box-shadow:none;font-weight:bold;}
-.folder-picker:hover,.file-row:hover {background:alpha(@theme_fg_color,.055);}
-.sidebar-panel list,.sidebar-panel row {background:transparent;padding:0;}
-.file-row {margin:1px 6px;padding:5px 8px;border-radius:6px;font-weight:normal;}
-.file-row image {color:mix(@theme_fg_color,#408974,.48);}
-.new-file {margin:3px 7px;padding:6px 9px;}
-.filename-form {padding:18px;min-width:300px;}
-.file-line .file-row {margin-right:0;}
-.file-actions {margin-right:5px;opacity:.55;}
-.file-actions button {min-width:20px;min-height:20px;padding:2px;}
-.file-line:hover .file-actions,.file-actions:focus-within {opacity:1;}
-.current-file,.current-file:hover {background:alpha(#56977f,.21);box-shadow:inset 3px 0 #498873;}
-textview.paper,textview.paper text {background-color:mix(@theme_base_color,#ad9a72,.025);color:@theme_text_color;}
-.copy-code {min-width:18px;min-height:18px;padding:2px;}
-.statusbar {padding:3px 12px;border-top:1px solid alpha(@theme_fg_color,.11);font-size:12px;}
-.statusbar separator {margin:6px 0;background:alpha(@theme_fg_color,.13);}
-.statusbar button {min-height:20px;min-width:18px;padding:2px 5px;}
-.statusbar label {font-variant-numeric:tabular-nums;}
-)CSS");
+                         gtk_css_provider_load_from_resource(css, "/io/github/alexshtf/Scrollcase/scrollcase.css");
                          gtk_style_context_add_provider_for_display(
                              gdk_display_get_default(), GTK_STYLE_PROVIDER(css),
                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);

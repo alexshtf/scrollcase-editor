@@ -97,7 +97,7 @@ Editor::Editor() {
     g_signal_connect_swapped(view, "map", G_CALLBACK(+[](Editor *e) { e->queue_copy_buttons(); }), this);
     gtk_widget_set_hexpand(view, true);
     gtk_widget_set_vexpand(view, true);
-    gtk_widget_add_css_class(view, "paper");
+    gtk_widget_add_css_class(view, "write-view");
     auto v = GTK_TEXT_VIEW(view);
     // The first positive allocation enables wrapping at the actual viewport width.
     gtk_text_view_set_top_margin(v, 32);
@@ -108,7 +108,7 @@ Editor::Editor() {
     // undo buffer so switching previews never becomes a user undo step.
     history = GTK_TEXT_BUFFER(gtk_source_buffer_new(nullptr));
     source_view = gtk_source_view_new();
-    gtk_widget_add_css_class(source_view, "scrollcase-editor-source");
+    gtk_widget_add_css_class(source_view, "source-view");
     g_signal_connect(source_view, "map", G_CALLBACK(+[](GtkWidget *widget, gpointer) {
         gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(widget), GTK_WRAP_WORD_CHAR);
     }), nullptr);
@@ -361,9 +361,9 @@ void Editor::set_zoom(int percent) {
     zoom = std::clamp(percent, 60, 220);
     if (last_width >= 0)
         resized(last_width);
-    std::string css = "textview.paper {font-family:" + css_family(prose_family) +
+    std::string css = "textview.write-view {font-family:" + css_family(prose_family) +
                       ",serif;font-size:" + std::to_string(17 * zoom / 100.) +
-                      "px;} textview.scrollcase-editor-source {font-family:" + css_family(code_family) +
+                      "px;} textview.source-view {font-family:" + css_family(code_family) +
                       ",monospace;font-size:" + std::to_string(14 * zoom / 100.) + "px;}";
     gtk_css_provider_load_from_string(zoom_css, css.c_str());
     // GTK hit testing below a paragraph uses its unfiltered byte count. Keep

@@ -36,7 +36,8 @@ class Window : public std::enable_shared_from_this<Window> {
     GtkWindow *window;
     Editor editor;
     FontPreferences fonts{editor};
-    GtkWidget *heading, *sidebar, *files, *outline, *root_label, *counter, *mode, *searchbar, *searchentry;
+    GtkWidget *heading, *sidebar, *files, *outline, *workspace_folder_button, *counter, *mode;
+    GtkWidget *searchbar, *searchentry;
     GtkSourceSearchSettings *search_settings;
     GtkSourceSearchContext *search_context, *source_search;
     GtkWidget *subtitle, *zoom_label, *smaller, *larger, *write_mode, *root_name;
@@ -51,7 +52,7 @@ class Window : public std::enable_shared_from_this<Window> {
     explicit Window(GtkApplication *app) : app(app) {
         window = GTK_WINDOW(gtk_application_window_new(app));
         gtk_window_set_default_size(window, 1180, 810);
-        gtk_widget_add_css_class(GTK_WIDGET(window), "scrollcase-editor");
+        gtk_widget_add_css_class(GTK_WIDGET(window), "scrollcase-window");
         auto bar = GTK_HEADER_BAR(gtk_header_bar_new());
         gtk_window_set_titlebar(window, GTK_WIDGET(bar));
         heading = gtk_label_new("Untitled");
@@ -59,7 +60,7 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_label_set_ellipsize(GTK_LABEL(heading), PANGO_ELLIPSIZE_MIDDLE);
         auto titles = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
         subtitle = gtk_label_new("");
-        gtk_widget_add_css_class(subtitle, "breadcrumb");
+        gtk_widget_add_css_class(subtitle, "document-folder-label");
         gtk_label_set_ellipsize(GTK_LABEL(subtitle), PANGO_ELLIPSIZE_START);
         gtk_box_append(GTK_BOX(titles), heading);
         gtk_box_append(GTK_BOX(titles), subtitle);
@@ -69,7 +70,7 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_image_set_pixel_size(GTK_IMAGE(emblem), 32);
         gtk_widget_set_valign(emblem, GTK_ALIGN_CENTER);
         auto name = gtk_label_new("Scrollcase");
-        gtk_widget_add_css_class(name, "brand");
+        gtk_widget_add_css_class(name, "app-name-label");
         gtk_box_append(GTK_BOX(brand), emblem);
         gtk_box_append(GTK_BOX(brand), name);
         gtk_header_bar_pack_start(bar, brand);
@@ -85,15 +86,15 @@ class Window : public std::enable_shared_from_this<Window> {
         mode = gtk_toggle_button_new();
         gtk_button_set_label(GTK_BUTTON(mode), "Source");
         gtk_widget_set_tooltip_text(mode, "Source mode (Ctrl+/)");
-        auto modes = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
-        gtk_widget_add_css_class(modes, "segments");
+        auto mode_switcher = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+        gtk_widget_add_css_class(mode_switcher, "mode-switcher");
         write_mode = gtk_toggle_button_new_with_label("Write");
         gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(mode), GTK_TOGGLE_BUTTON(write_mode));
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(write_mode), true);
-        gtk_box_append(GTK_BOX(modes), write_mode);
-        gtk_box_append(GTK_BOX(modes), mode);
-        gtk_widget_set_valign(modes, GTK_ALIGN_CENTER);
-        gtk_header_bar_pack_end(bar, modes);
+        gtk_box_append(GTK_BOX(mode_switcher), write_mode);
+        gtk_box_append(GTK_BOX(mode_switcher), mode);
+        gtk_widget_set_valign(mode_switcher, GTK_ALIGN_CENTER);
+        gtk_header_bar_pack_end(bar, mode_switcher);
         on_signal(mode, "toggled", [this] {
             if (editor.source != bool(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(mode))))
                 editor.toggle();
@@ -110,8 +111,8 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_paned_set_resize_start_child(GTK_PANED(paned), false);
         gtk_paned_set_shrink_start_child(GTK_PANED(paned), false);
         gtk_paned_set_position(GTK_PANED(paned), 262);
-        root_label = gtk_button_new();
-        gtk_widget_add_css_class(root_label, "folder-picker");
+        workspace_folder_button = gtk_button_new();
+        gtk_widget_add_css_class(workspace_folder_button, "workspace-folder-button");
         auto folder_line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
         gtk_box_append(GTK_BOX(folder_line), gtk_image_new_from_icon_name("folder-open-symbolic"));
         root_name = gtk_label_new("Open Folder…");
@@ -120,18 +121,18 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_label_set_xalign(GTK_LABEL(root_name), 0);
         gtk_box_append(GTK_BOX(folder_line), root_name);
         gtk_box_append(GTK_BOX(folder_line), gtk_image_new_from_icon_name("pan-down-symbolic"));
-        gtk_button_set_child(GTK_BUTTON(root_label), folder_line);
-        gtk_widget_set_tooltip_text(root_label, "Choose workspace folder");
-        gtk_box_append(GTK_BOX(sidebar), root_label);
-        on_signal(root_label, "clicked", [this] { choose(true); });
+        gtk_button_set_child(GTK_BUTTON(workspace_folder_button), folder_line);
+        gtk_widget_set_tooltip_text(workspace_folder_button, "Choose workspace folder");
+        gtk_box_append(GTK_BOX(sidebar), workspace_folder_button);
+        on_signal(workspace_folder_button, "clicked", [this] { choose(true); });
         auto stack = gtk_stack_new();
-        auto switcher = gtk_stack_switcher_new();
-        gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(switcher), GTK_STACK(stack));
-        gtk_widget_set_halign(switcher, GTK_ALIGN_FILL);
-        gtk_widget_add_css_class(switcher, "rail-tabs");
-        gtk_widget_set_margin_top(switcher, 11);
-        gtk_widget_set_margin_bottom(switcher, 11);
-        gtk_box_append(GTK_BOX(sidebar), switcher);
+        auto sidebar_tabs = gtk_stack_switcher_new();
+        gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(sidebar_tabs), GTK_STACK(stack));
+        gtk_widget_set_halign(sidebar_tabs, GTK_ALIGN_FILL);
+        gtk_widget_add_css_class(sidebar_tabs, "sidebar-tabs");
+        gtk_widget_set_margin_top(sidebar_tabs, 11);
+        gtk_widget_set_margin_bottom(sidebar_tabs, 11);
+        gtk_box_append(GTK_BOX(sidebar), sidebar_tabs);
         files = gtk_list_box_new();
         outline = gtk_list_box_new();
         for (auto list : {files, outline}) {
@@ -146,7 +147,7 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_box_append(GTK_BOX(add_label), gtk_label_new("New File…"));
         gtk_button_set_child(GTK_BUTTON(add), add_label);
         gtk_widget_add_css_class(add, "flat");
-        gtk_widget_add_css_class(add, "new-file");
+        gtk_widget_add_css_class(add, "new-file-button");
         gtk_widget_set_tooltip_text(add, "Create a file in the workspace folder");
         on_signal(add, "clicked", [this] { new_file(root); });
         gtk_box_append(GTK_BOX(file_panel), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
@@ -216,7 +217,7 @@ class Window : public std::enable_shared_from_this<Window> {
         on_signal(prev, "clicked", [this] { find(false); });
         on_signal(next, "clicked", [this] { find(true); });
         auto status = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-        gtk_widget_add_css_class(status, "statusbar");
+        gtk_widget_add_css_class(status, "editor-status-bar");
         gtk_box_append(GTK_BOX(status), editor.languages);
         counter = gtk_label_new("0 words");
         gtk_widget_set_hexpand(counter, true);
@@ -818,7 +819,7 @@ class Window : public std::enable_shared_from_this<Window> {
         auto menu = GTK_MENU_BUTTON(gtk_menu_button_new());
         gtk_menu_button_set_icon_name(menu, "view-more-symbolic");
         gtk_menu_button_set_has_frame(menu, false);
-        gtk_widget_add_css_class(GTK_WIDGET(menu), "file-actions");
+        gtk_widget_add_css_class(GTK_WIDGET(menu), "file-actions-menu");
         gtk_widget_set_valign(GTK_WIDGET(menu), GTK_ALIGN_CENTER);
         auto label = "Actions for " + target.filename().string();
         gtk_widget_set_tooltip_text(GTK_WIDGET(menu), label.c_str());
@@ -855,9 +856,9 @@ class Window : public std::enable_shared_from_this<Window> {
                    Callback fn, GtkWidget *menu = nullptr) {
         auto button = gtk_button_new();
         gtk_widget_add_css_class(button, "flat");
-        gtk_widget_add_css_class(button, "file-row");
+        gtk_widget_add_css_class(button, "sidebar-item-button");
         if (selected)
-            gtk_widget_add_css_class(button, "current-file");
+            gtk_widget_add_css_class(button, "current-file-button");
         auto box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 7);
         gtk_widget_set_margin_start(box, depth * 13);
         if (symbol)
@@ -872,7 +873,7 @@ class Window : public std::enable_shared_from_this<Window> {
             gtk_box_append(GTK_BOX(labels), label);
             auto date = gtk_label_new(title.substr(0, 10).c_str());
             gtk_label_set_xalign(GTK_LABEL(date), 0);
-            gtk_widget_add_css_class(date, "file-date");
+            gtk_widget_add_css_class(date, "file-date-label");
             gtk_box_append(GTK_BOX(labels), date);
             gtk_box_append(GTK_BOX(box), labels);
         } else
@@ -881,7 +882,7 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_widget_set_tooltip_text(button, title.c_str());
         if (menu) {
             auto line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-            gtk_widget_add_css_class(line, "file-line");
+            gtk_widget_add_css_class(line, "file-browser-row");
             gtk_widget_set_hexpand(button, true);
             gtk_box_append(GTK_BOX(line), button);
             gtk_box_append(GTK_BOX(line), menu);
@@ -983,7 +984,7 @@ class Window : public std::enable_shared_from_this<Window> {
             return;
         auto name = root.filename();
         gtk_label_set_text(GTK_LABEL(root_name), name.empty() ? root.c_str() : name.c_str());
-        gtk_widget_set_tooltip_text(root_label, root.c_str());
+        gtk_widget_set_tooltip_text(workspace_folder_button, root.c_str());
         branch(root, 0);
     }
     void update() {

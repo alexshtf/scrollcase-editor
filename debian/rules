@@ -38,4 +38,5 @@ binary-arch: build-arch
 
 clean:
 	$(RM) -r build/math build/microtex-layout
+	$(RM) build/scrollcase-resources.c
 	$(RM) build/*.o build/*.d build/scrollcase-editor build/editor-check build/files-check debian/files

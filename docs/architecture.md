@@ -6,7 +6,8 @@ Open a file containing `café $x^2$`. Write mode can replace the equation on scr
 
 | Location | Responsibility |
 | --- | --- |
-| `src/main.cpp` | GTK application startup, resources and theme CSS. |
+| `src/main.cpp` | GTK application startup and resource loading. |
+| `data/scrollcase.css` | Widget styles grouped by UI area. Search for a class name in `src/` to find the widget that uses it. |
 | `src/window.cpp` | The `Window` controller owns the editor, active path, saved text, disk revision, workspace tree, dialogs, search and window actions. |
 | `src/editor.hpp`, `src/editor.cpp` | Both editing views, signal wiring, coordinate conversion, source synchronization and mode switches. |
 | `src/editor_projection.cpp` | Text tags, code highlighting, preview caches, anchor reconciliation, table editing and custom drawing. |

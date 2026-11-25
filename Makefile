@@ -23,8 +23,13 @@ $(MATH_TREE)/.ready: $(MICRO)/.ready patches/microtex-math-layout.patch
 	cp -R $(MICRO)/src $(MATH_TREE)/
 	patch --batch -p1 -d $(MATH_TREE) < patches/microtex-math-layout.patch
 	touch $@
-build/scrollcase-editor: $(APP_OBJ) $(MATH_OBJ)
+build/scrollcase-editor: $(APP_OBJ) $(MATH_OBJ) build/scrollcase-resources.o
 	$(CXX) $(LDFLAGS) $^ $(LIBS) -o $@
+build/scrollcase-resources.c: data/scrollcase.gresource.xml data/scrollcase.css
+	@mkdir -p $(@D)
+	glib-compile-resources --sourcedir=data --generate-source --target=$@ $<
+build/scrollcase-resources.o: build/scrollcase-resources.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 build/%.o: src/%.cpp | $(MATH_TREE)/.ready
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Wall -Wextra -c $< -o $@

@@ -1,3 +1,10 @@
+scrollcase-editor (0.2.7) unstable; urgency=medium
+
+  * Bundle the GTK stylesheet as a resource, group its rules by UI area,
+    and name style classes after the widgets they apply to.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Wed, 25 Nov 2026 18:49:55 +0200
+
 scrollcase-editor (0.2.6) unstable; urgency=medium
 
   * Select the current code or display math block's contents with Ctrl+A

@@ -283,7 +283,7 @@ void Editor::update_copy_buttons() {
             gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                            "Copy code", -1);
             gtk_widget_add_css_class(button, "flat");
-            gtk_widget_add_css_class(button, "copy-code");
+            gtk_widget_add_css_class(button, "copy-code-button");
             gtk_widget_set_focus_on_click(button, false);
             g_signal_connect_swapped(button, "clicked", G_CALLBACK(+[](Editor *e, GtkButton *b) {
                                          e->copy_code(GTK_WIDGET(b));

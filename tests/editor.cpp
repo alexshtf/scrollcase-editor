@@ -486,7 +486,7 @@ static void check_copy_code(Editor &editor) {
         for (int x = gtk_widget_get_width(editor.view) - 1; x >= glyph.x; --x) {
             auto target = gtk_widget_pick(editor.pane, x, y, GTK_PICK_DEFAULT);
             auto button = target ? gtk_widget_get_ancestor(target, GTK_TYPE_BUTTON) : nullptr;
-            if (button && gtk_widget_has_css_class(button, "copy-code"))
+            if (button && gtk_widget_has_css_class(button, "copy-code-button"))
                 return button;
         }
         return static_cast<GtkWidget *>(nullptr);
