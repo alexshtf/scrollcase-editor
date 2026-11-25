@@ -245,7 +245,9 @@ class Window : public std::enable_shared_from_this<Window> {
         g_menu_append_section(model, nullptr, G_MENU_MODEL(section));
         g_object_unref(section);
         auto image_menu = g_menu_new();
-        action(image_menu, "Insert image asset", "insert-image-asset", nullptr, [this] { choose_image_asset(); });
+        action(image_menu, "Insert image asset", "insert-image-asset", nullptr,
+               [this] { choose_image_asset(editor.bookmark_selection()); });
+        action(image_menu, "Paste asset image", "paste-asset-image", nullptr, [this] { paste_asset_image(); });
         g_menu_append_section(model, nullptr, G_MENU_MODEL(image_menu));
         editor.add_context_menu(G_MENU_MODEL(image_menu));
         g_object_unref(image_menu);
@@ -311,7 +313,7 @@ class Window : public std::enable_shared_from_this<Window> {
         g_object_unref(format);
         document_actions = {"select-lines", "duplicate", "delete-lines", "move-up", "move-down",
                             "bold", "italic", "inline-code", "strike", "inline-math", "link", "insert-image-asset",
-                            "heading", "quote", "bullets", "task", "code", "equation", "table"};
+                            "paste-asset-image", "heading", "quote", "bullets", "task", "code", "equation", "table"};
         g_signal_connect_swapped(window, "notify::focus-widget", G_CALLBACK(+[](Window *w) {
             bool enabled = !GTK_IS_EDITABLE(gtk_window_get_focus(w->window));
             for (const auto &name : w->document_actions) {
@@ -454,17 +456,22 @@ class Window : public std::enable_shared_from_this<Window> {
             new Pending{weak_from_this(), std::move(next)});
         g_object_unref(d);
     }
-    enum class Picker { Document, Folder, Image };
+    enum class Picker { Document, Folder, Image, SavePng };
     void pick_path(Picker kind, const char *title, const fs::path &initial,
                    std::function<void(const fs::path &)> chosen) {
         auto d = gtk_file_dialog_new();
         gtk_file_dialog_set_title(d, title);
+        if (kind == Picker::SavePng)
+            gtk_file_dialog_set_initial_name(d, "image.png");
         if (kind != Picker::Folder) {
             auto filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
             auto filter = gtk_file_filter_new();
             if (kind == Picker::Image) {
                 gtk_file_filter_set_name(filter, "Images");
                 gtk_file_filter_add_mime_type(filter, "image/*");
+            } else if (kind == Picker::SavePng) {
+                gtk_file_filter_set_name(filter, "PNG images");
+                gtk_file_filter_add_suffix(filter, "png");
             } else {
                 gtk_file_filter_set_name(filter, "Markdown and text files");
                 for (auto suffix : {"md", "markdown", "mdown", "mkd", "txt"})
@@ -499,9 +506,14 @@ class Window : public std::enable_shared_from_this<Window> {
             if (!w)
                 return;
             GError *error = nullptr;
-            auto file = rq->kind == Picker::Folder
-                            ? gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(obj), res, &error)
-                            : gtk_file_dialog_open_finish(GTK_FILE_DIALOG(obj), res, &error);
+            auto dialog = GTK_FILE_DIALOG(obj);
+            GFile *file;
+            if (rq->kind == Picker::Folder)
+                file = gtk_file_dialog_select_folder_finish(dialog, res, &error);
+            else if (rq->kind == Picker::SavePng)
+                file = gtk_file_dialog_save_finish(dialog, res, &error);
+            else
+                file = gtk_file_dialog_open_finish(dialog, res, &error);
             if (!file) {
                 if (error && !g_error_matches(error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED))
                     w->error(error->message);
@@ -519,6 +531,8 @@ class Window : public std::enable_shared_from_this<Window> {
         auto request = new Request{weak_from_this(), kind, std::move(chosen)};
         if (kind == Picker::Folder)
             gtk_file_dialog_select_folder(d, window, nullptr, cb, request);
+        else if (kind == Picker::SavePng)
+            gtk_file_dialog_save(d, window, nullptr, cb, request);
         else
             gtk_file_dialog_open(d, window, nullptr, cb, request);
         g_object_unref(d);
@@ -527,29 +541,61 @@ class Window : public std::enable_shared_from_this<Window> {
         pick_path(folder ? Picker::Folder : Picker::Document, folder ? "Open Folder" : "Open Markdown File",
                   root, [this](const fs::path &selected) { open(selected); });
     }
-    void choose_image_asset() {
+    void paste_asset_image() {
+        struct Request {
+            std::weak_ptr<Window> owner;
+            Editor::SelectionBookmark selection;
+            std::string site;
+        };
+        auto clipboard = gtk_widget_get_clipboard(editor.active_view());
+        gdk_clipboard_read_texture_async(clipboard, nullptr,
+            +[](GObject *object, GAsyncResult *res, gpointer data) {
+                std::unique_ptr<Request> request(static_cast<Request *>(data));
+                auto w = request->owner.lock();
+                if (!w || !request->selection() || request->site != w->editor.workspace)
+                    return;
+                auto image = gdk_clipboard_read_texture_finish(GDK_CLIPBOARD(object), res, nullptr);
+                if (image)
+                    w->choose_image_asset(request->selection, {image, g_object_unref});
+                else
+                    w->error("Could not read an image from the clipboard.");
+            }, new Request{weak_from_this(), editor.bookmark_selection(), editor.workspace});
+    }
+    void choose_image_asset(Editor::SelectionBookmark selection, std::shared_ptr<GdkTexture> image = {}) {
         if (editor.workspace.empty()) {
             pick_path(Picker::Folder, "Choose the Site Folder for Image Assets", {},
-                      [this, selection = editor.bookmark_selection()](const fs::path &site) {
+                      [this, selection, image](const fs::path &site) {
                           if (selection()) {
                               open(site);
-                              pick_image_asset(selection);
+                              pick_image_asset(selection, image);
                           }
                       });
         } else
-            pick_image_asset(editor.bookmark_selection());
+            pick_image_asset(selection, image);
     }
-    void pick_image_asset(Editor::SelectionBookmark selection) {
+    void pick_image_asset(Editor::SelectionBookmark selection, std::shared_ptr<GdkTexture> image) {
         fs::path site = editor.workspace;
+        auto assets = site / "assets";
         std::error_code ec;
-        auto initial = fs::is_directory(site / "assets", ec) ? site / "assets" : site;
-        pick_path(Picker::Image, "Insert image asset", initial,
-                  [this, site, selection](const fs::path &file) {
+        if (image) {
+            fs::create_directories(assets, ec);
+            if (ec) {
+                error("Could not open the assets folder. " + ec.message());
+                return;
+            }
+        }
+        auto initial = fs::is_directory(assets, ec) ? assets : site;
+        pick_path(image ? Picker::SavePng : Picker::Image, image ? "Save image as PNG" : "Insert image asset", initial,
+                  [this, site, selection, image](const fs::path &file) {
                       auto target = selection();
                       if (!target || site != editor.workspace)
                           return;
                       try {
-                          editor.replace(*target, import_image_asset(file, site));
+                          auto markdown = image ? save_png_asset(image.get(), file, site)
+                                                : import_image_asset(file, site);
+                          if (image)
+                              editor.refresh_asset_previews();
+                          editor.replace(*target, markdown);
                           gtk_widget_grab_focus(editor.active_view());
                       } catch (const std::exception &e) {
                           error(e.what());

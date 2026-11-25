@@ -37,6 +37,7 @@ class Editor {
     void set_zoom(int percent);
     void set_fonts(std::string prose, std::string code);
     void set_location(const std::string &base, const std::string &root);
+    void refresh_asset_previews();
     const std::string &prose_font() const {
         return prose_family;
     }

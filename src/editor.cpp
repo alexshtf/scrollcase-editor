@@ -358,7 +358,11 @@ void Editor::set_location(const std::string &base, const std::string &root) {
         return;
     folder = base;
     workspace = root;
+    refresh_asset_previews();
+}
+void Editor::refresh_asset_previews() {
     pictures.clear();
+    geometry_changed = true;
     force = true;
     queue(false);
 }

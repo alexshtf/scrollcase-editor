@@ -109,11 +109,19 @@ Editor::SelectionBookmark Editor::bookmark_selection() {
 }
 
 void Editor::paste() {
+    auto clipboard = gtk_widget_get_clipboard(active_view());
+    auto formats = gdk_content_formats_union_deserialize_gtypes(
+        gdk_content_formats_ref(gdk_clipboard_get_formats(clipboard)));
+    bool image = gdk_content_formats_contain_gtype(formats, GDK_TYPE_TEXTURE);
+    gdk_content_formats_unref(formats);
+    if (image && gtk_widget_activate_action(active_view(), "win.paste-asset-image", nullptr))
+        return;
+
     struct Paste {
         Editor *editor;
         SelectionBookmark selection;
     };
-    gdk_clipboard_read_text_async(gtk_widget_get_clipboard(active_view()), nullptr,
+    gdk_clipboard_read_text_async(clipboard, nullptr,
         +[](GObject *object, GAsyncResult *result, gpointer data) {
             std::unique_ptr<Paste> request(static_cast<Paste *>(data));
             auto text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(object), result, nullptr);

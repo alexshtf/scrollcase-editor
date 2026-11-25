@@ -211,6 +211,21 @@ static void check_picture_resolution() {
     auto doc = parse_markdown(import_image_asset(nested, site));
     assert(doc.objects.size() == 1 && doc.objects[0].description == "λ [1]#%");
     assert(doc.objects[0].value == "/assets/plots/%CE%BB%20%5B1%5D%23%25.png");
+    auto texture = gdk_texture_new_from_filename(file.c_str(), nullptr);
+    assert(texture);
+    auto dest = site / "assets/plots/clipboard";
+    assert(save_png_asset(texture, dest, site) == "![clipboard]({{ \"assets/plots/clipboard.png\" | absolute_url }})");
+    auto png = gdk_texture_new_from_filename((dest.string() + ".png").c_str(), nullptr);
+    assert(png && gdk_texture_get_width(png) == gdk_texture_get_width(texture));
+    g_object_unref(png);
+    bool collision = false;
+    try {
+        save_png_asset(texture, dest, site);
+    } catch (const std::runtime_error &) {
+        collision = true;
+    }
+    assert(collision);
+    g_object_unref(texture);
     std::filesystem::remove_all(dir);
 }
 
