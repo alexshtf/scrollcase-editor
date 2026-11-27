@@ -43,22 +43,29 @@ void FontPreferences::save() {
     g_clear_error(&error);
 }
 
+void FontPreferences::set_code_font_filter(bool show_all) {
+    if (show_all) {
+        gtk_font_dialog_set_filter(code_dialog, nullptr);
+        return;
+    }
+    auto filter = gtk_custom_filter_new(
+        +[](gpointer item, gpointer) -> gboolean {
+            auto family = PANGO_IS_FONT_FACE(item) ? pango_font_face_get_family(PANGO_FONT_FACE(item))
+                          : PANGO_IS_FONT_FAMILY(item) ? PANGO_FONT_FAMILY(item)
+                                                       : nullptr;
+            return family && pango_font_family_is_monospace(family);
+        },
+        nullptr, nullptr);
+    gtk_font_dialog_set_filter(code_dialog, GTK_FILTER(filter));
+    g_object_unref(filter);
+}
+
 GtkWidget *FontPreferences::picker(bool monospace) {
     auto dialog = gtk_font_dialog_new();
     const char *title = monospace ? "Code and source font" : "Writing font";
     gtk_font_dialog_set_title(dialog, title);
-    if (monospace) {
-        auto filter = gtk_custom_filter_new(
-            +[](gpointer item, gpointer) -> gboolean {
-                auto family = PANGO_IS_FONT_FACE(item) ? pango_font_face_get_family(PANGO_FONT_FACE(item))
-                              : PANGO_IS_FONT_FAMILY(item) ? PANGO_FONT_FAMILY(item)
-                                                           : nullptr;
-                return family && pango_font_family_is_monospace(family);
-            },
-            nullptr, nullptr);
-        gtk_font_dialog_set_filter(dialog, GTK_FILTER(filter));
-        g_object_unref(filter);
-    }
+    if (monospace)
+        code_dialog = dialog;
     auto widget = gtk_font_dialog_button_new(dialog);
     auto button = GTK_FONT_DIALOG_BUTTON(widget);
     gtk_font_dialog_button_set_level(button, GTK_FONT_LEVEL_FAMILY);
@@ -110,6 +117,18 @@ void FontPreferences::show(GtkWindow *parent) {
             gtk_grid_attach(GTK_GRID(grid), label, 0, row, 1, 1);
             gtk_grid_attach(GTK_GRID(grid), button, 1, row, 1, 1);
         }
+        auto show_all = GTK_CHECK_BUTTON(gtk_check_button_new_with_label("Show all fonts"));
+        bool active = g_key_file_get_boolean(settings, "Fonts", "ShowAllCodeFonts", nullptr);
+        gtk_check_button_set_active(show_all, active);
+        set_code_font_filter(active);
+        g_signal_connect(show_all, "toggled", G_CALLBACK(+[](GtkCheckButton *check, gpointer data) {
+                             auto &self = *static_cast<FontPreferences *>(data);
+                             bool active = gtk_check_button_get_active(check);
+                             self.set_code_font_filter(active);
+                             g_key_file_set_boolean(self.settings, "Fonts", "ShowAllCodeFonts", active);
+                             self.save();
+                         }), this);
+        gtk_grid_attach(GTK_GRID(grid), GTK_WIDGET(show_all), 2, 1, 1, 1);
         gtk_window_set_child(window, grid);
     }
     gtk_window_present(window);
