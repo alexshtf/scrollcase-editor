@@ -2,6 +2,7 @@
 #include "filename_dialog.hpp"
 #include "local_link.hpp"
 #include "image_asset.hpp"
+#include "recent_folders.hpp"
 #include "ui_signal.hpp"
 #include "window.hpp"
 #include "editor.hpp"
@@ -39,10 +40,12 @@ class Window : public std::enable_shared_from_this<Window> {
     FontPreferences fonts{editor};
     GtkWidget *heading, *sidebar, *files, *outline, *workspace_folder_button, *counter, *mode;
     GtkWidget *searchbar, *searchentry;
+    GtkPopover *recent_popover;
     GtkSourceSearchSettings *search_settings;
     GtkSourceSearchContext *search_context, *source_search;
     GtkWidget *subtitle, *zoom_label, *smaller, *larger, *write_mode, *root_name;
     fs::path path, root;
+    RecentFolders recent_folders;
     std::set<fs::path> expanded;
     std::vector<std::pair<int, std::string>> outline_labels;
     std::string saved, etag;
@@ -112,7 +115,11 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_paned_set_resize_start_child(GTK_PANED(paned), false);
         gtk_paned_set_shrink_start_child(GTK_PANED(paned), false);
         gtk_paned_set_position(GTK_PANED(paned), 262);
+        auto folder_controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_add_css_class(folder_controls, "workspace-folder-controls");
+        gtk_box_append(GTK_BOX(sidebar), folder_controls);
         workspace_folder_button = gtk_button_new();
+        gtk_widget_set_hexpand(workspace_folder_button, true);
         gtk_widget_add_css_class(workspace_folder_button, "workspace-folder-button");
         auto folder_line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
         gtk_box_append(GTK_BOX(folder_line), gtk_image_new_from_icon_name("folder-open-symbolic"));
@@ -121,11 +128,19 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_widget_set_hexpand(root_name, true);
         gtk_label_set_xalign(GTK_LABEL(root_name), 0);
         gtk_box_append(GTK_BOX(folder_line), root_name);
-        gtk_box_append(GTK_BOX(folder_line), gtk_image_new_from_icon_name("pan-down-symbolic"));
         gtk_button_set_child(GTK_BUTTON(workspace_folder_button), folder_line);
         gtk_widget_set_tooltip_text(workspace_folder_button, "Choose workspace folder");
-        gtk_box_append(GTK_BOX(sidebar), workspace_folder_button);
+        gtk_box_append(GTK_BOX(folder_controls), workspace_folder_button);
         on_signal(workspace_folder_button, "clicked", [this] { choose(true); });
+        auto recent = gtk_menu_button_new();
+        gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(recent), "pan-down-symbolic");
+        gtk_menu_button_set_has_frame(GTK_MENU_BUTTON(recent), false);
+        gtk_widget_set_tooltip_text(recent, "Recent folders");
+        gtk_accessible_update_property(GTK_ACCESSIBLE(recent), GTK_ACCESSIBLE_PROPERTY_LABEL, "Recent folders", -1);
+        recent_popover = GTK_POPOVER(gtk_popover_new());
+        gtk_menu_button_set_popover(GTK_MENU_BUTTON(recent), GTK_WIDGET(recent_popover));
+        update_recent_folders();
+        gtk_box_append(GTK_BOX(folder_controls), recent);
         auto stack = gtk_stack_new();
         auto sidebar_tabs = gtk_stack_switcher_new();
         gtk_stack_switcher_set_stack(GTK_STACK_SWITCHER(sidebar_tabs), GTK_STACK(stack));
@@ -541,6 +556,33 @@ class Window : public std::enable_shared_from_this<Window> {
         pick_path(folder ? Picker::Folder : Picker::Document, folder ? "Open Folder" : "Open Markdown File",
                   root, [this](const fs::path &selected) { open(selected); });
     }
+    void update_recent_folders() {
+        auto list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_popover_set_child(recent_popover, list);
+        if (recent_folders.entries().empty())
+            gtk_box_append(GTK_BOX(list), gtk_label_new("No recently opened folders"));
+        for (const auto &folder : recent_folders.entries()) {
+            auto display = g_filename_display_name(folder.c_str());
+            auto label = gtk_label_new(display);
+            gtk_label_set_xalign(GTK_LABEL(label), 0);
+            gtk_label_set_max_width_chars(GTK_LABEL(label), 48);
+            gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_START);
+            auto button = gtk_button_new();
+            gtk_button_set_child(GTK_BUTTON(button), label);
+            gtk_widget_add_css_class(button, "flat");
+            gtk_widget_set_tooltip_text(button, display);
+            g_free(display);
+            gtk_box_append(GTK_BOX(list), button);
+            on_signal(button, "clicked", [this, folder] {
+                gtk_popover_popdown(recent_popover);
+                std::error_code ec;
+                if (fs::is_directory(folder, ec))
+                    open_folder(folder);
+                else
+                    error("This folder is no longer available.");
+            });
+        }
+    }
     void paste_asset_image() {
         struct Request {
             std::weak_ptr<Window> owner;
@@ -610,14 +652,19 @@ class Window : public std::enable_shared_from_this<Window> {
         if (offset >= 0)
             editor.jump(offset);
     }
+    void open_folder(const fs::path &folder) {
+        root = folder.has_filename() || folder == folder.root_path() ? folder : folder.parent_path();
+        recent_folders.remember(root);
+        update_recent_folders();
+        expanded.clear();
+        tree();
+        update();
+    }
     void open(const fs::path &target, const std::string &fragment = {}) {
         std::error_code ec;
         auto absolute = fs::absolute(target, ec).lexically_normal();
         if (fs::is_directory(absolute, ec)) {
-            root = absolute;
-            expanded.clear();
-            tree();
-            update();
+            open_folder(absolute);
             return;
         }
         if (absolute == path) {
@@ -816,7 +863,7 @@ class Window : public std::enable_shared_from_this<Window> {
         value = format.decode(std::move(value));
         saved = value;
         editor.load(value, (path.empty() ? root : path.parent_path()).string());
-        tree();
+        tree(!path.empty());
         update();
         gtk_widget_grab_focus(editor.active_view());
     }
@@ -873,12 +920,14 @@ class Window : public std::enable_shared_from_this<Window> {
         }
         etag = tag ? tag : "";
         g_free(tag);
+        bool changed_path = path != dest;
         path = dest;
         format.saved(bytes);
         saved = raw;
         gtk_text_buffer_set_modified(GTK_TEXT_BUFFER(editor.source_buffer()), false);
-        reveal(path);
-        tree();
+        if (changed_path)
+            reveal(path);
+        tree(changed_path);
         update();
         if (done)
             done();
@@ -910,6 +959,11 @@ class Window : public std::enable_shared_from_this<Window> {
         }
     }
     void clear(GtkWidget *list) {
+        // Clear focus while the row still has parents. Otherwise its viewport
+        // can keep focus-within and scroll to controls elsewhere in the window.
+        auto focus = gtk_window_get_focus(window);
+        if (focus && gtk_widget_is_ancestor(focus, list))
+            gtk_window_set_focus(window, nullptr);
         gtk_list_box_remove_all(GTK_LIST_BOX(list));
     }
     GtkWidget *file_menu(const fs::path &target, bool file) {
@@ -1007,29 +1061,29 @@ class Window : public std::enable_shared_from_this<Window> {
             gtk_widget_add_controller(button, keys);
         } else
             gtk_list_box_append(GTK_LIST_BOX(list), button);
-        if (selected) {
-            gtk_widget_add_tick_callback(
-                button,
-                +[](GtkWidget *w, GdkFrameClock *, gpointer) -> gboolean {
-                    auto list = gtk_widget_get_ancestor(w, GTK_TYPE_LIST_BOX);
-                    auto scroll = gtk_widget_get_ancestor(w, GTK_TYPE_SCROLLED_WINDOW);
-                    graphene_rect_t pos;
-                    if (!gtk_widget_get_height(w))
-                        return G_SOURCE_CONTINUE;
-                    if (list && scroll && gtk_widget_compute_bounds(w, list, &pos)) {
-                        auto adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
-                        if (gtk_adjustment_get_upper(adj) < pos.origin.y + pos.size.height)
-                            return G_SOURCE_CONTINUE;
-                        gtk_adjustment_clamp_page(adj, pos.origin.y, pos.origin.y + pos.size.height);
-                    }
-                    return G_SOURCE_REMOVE;
-                },
-                nullptr, nullptr);
-        }
         on_signal(button, "clicked", std::move(fn));
         return button;
     }
-    void branch(const fs::path &dir, int depth) {
+    static void scroll_to_file(GtkWidget *button) {
+        gtk_widget_add_tick_callback(
+            button,
+            +[](GtkWidget *w, GdkFrameClock *, gpointer) -> gboolean {
+                auto list = gtk_widget_get_ancestor(w, GTK_TYPE_LIST_BOX);
+                auto scroll = gtk_widget_get_ancestor(w, GTK_TYPE_SCROLLED_WINDOW);
+                graphene_rect_t pos;
+                if (!gtk_widget_get_height(w))
+                    return G_SOURCE_CONTINUE;
+                if (list && scroll && gtk_widget_compute_bounds(w, list, &pos)) {
+                    auto adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
+                    if (gtk_adjustment_get_upper(adj) < pos.origin.y + pos.size.height)
+                        return G_SOURCE_CONTINUE;
+                    gtk_adjustment_clamp_page(adj, pos.origin.y, pos.origin.y + pos.size.height);
+                }
+                return G_SOURCE_REMOVE;
+            },
+            nullptr, nullptr);
+    }
+    void branch(const fs::path &dir, int depth, bool scroll_to_current) {
         std::error_code ec;
         std::vector<std::pair<bool, fs::path>> entries;
         for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
@@ -1062,6 +1116,8 @@ class Window : public std::enable_shared_from_this<Window> {
                     }
                 },
                 file_menu(p, file));
+            if (scroll_to_current && p == path)
+                scroll_to_file(button);
             if (file) {
                 auto keys = gtk_shortcut_controller_new();
                 gtk_shortcut_controller_add_shortcut(
@@ -1071,10 +1127,10 @@ class Window : public std::enable_shared_from_this<Window> {
                                                     p.c_str()));
                 gtk_widget_add_controller(gtk_widget_get_parent(button), keys);
             } else if (show)
-                branch(p, depth + 1);
+                branch(p, depth + 1, scroll_to_current);
         }
     }
-    void tree() {
+    void tree(bool scroll_to_current = false) {
         auto folder = path.empty() ? root : path.parent_path();
         editor.set_location(folder.string(), site_root(folder, root).string());
         clear(files);
@@ -1083,7 +1139,7 @@ class Window : public std::enable_shared_from_this<Window> {
         auto name = root.filename();
         gtk_label_set_text(GTK_LABEL(root_name), name.empty() ? root.c_str() : name.c_str());
         gtk_widget_set_tooltip_text(workspace_folder_button, root.c_str());
-        branch(root, 0);
+        branch(root, 0, scroll_to_current);
     }
     void update() {
         std::string title = path.empty() ? "Untitled" : path.filename().string();

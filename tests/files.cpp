@@ -76,12 +76,150 @@ static std::string buffer_text(GtkTextBuffer *buffer) {
     return value;
 }
 
+static GtkWidget *recent_folder_list(GtkWindow *window) {
+    auto menu = descendant(GTK_WIDGET(window), [](GtkWidget *w) {
+        return GTK_IS_MENU_BUTTON(w) && g_strcmp0(gtk_widget_get_tooltip_text(w), "Recent folders") == 0;
+    });
+    assert(menu);
+    for (int i = 0; i < 200 && gtk_widget_get_width(menu) == 0; ++i) {
+        settle();
+        g_usleep(5000);
+    }
+    assert(gtk_widget_get_width(menu) > 0);
+    gtk_menu_button_popup(GTK_MENU_BUTTON(menu));
+    settle();
+    auto popover = gtk_menu_button_get_popover(GTK_MENU_BUTTON(menu));
+    assert(gtk_widget_get_visible(GTK_WIDGET(popover)));
+    return gtk_popover_get_child(popover);
+}
+
+static void check_recent_folders(GtkApplication *app, const fs::path &root) {
+    g_application_activate(G_APPLICATION(app));
+    auto window = gtk_application_get_active_window(app);
+    auto list = recent_folder_list(window);
+    assert(GTK_IS_LABEL(gtk_widget_get_first_child(list)));
+    gtk_popover_popdown(GTK_POPOVER(gtk_widget_get_ancestor(list, GTK_TYPE_POPOVER)));
+
+    auto second = root / "Notes #2";
+    fs::create_directory(second);
+    for (const auto &folder : {root, second, root}) {
+        auto file = g_file_new_for_path(folder.c_str());
+        g_application_open(G_APPLICATION(app), &file, 1, "");
+        g_object_unref(file);
+    }
+    gtk_window_destroy(window);
+    settle();
+    g_application_activate(G_APPLICATION(app));
+    window = gtk_application_get_active_window(app);
+    list = recent_folder_list(window);
+    auto first = gtk_widget_get_first_child(list);
+    auto next = gtk_widget_get_next_sibling(first);
+    assert(GTK_IS_BUTTON(first) && g_strcmp0(gtk_widget_get_tooltip_text(first), root.c_str()) == 0);
+    assert(GTK_IS_BUTTON(next) && g_strcmp0(gtk_widget_get_tooltip_text(next), second.c_str()) == 0);
+    assert(!gtk_widget_get_next_sibling(next));
+    g_signal_emit_by_name(next, "clicked");
+    settle();
+    assert(descendant(GTK_WIDGET(window), [&](GtkWidget *w) {
+        return gtk_widget_has_css_class(w, "workspace-folder-button") &&
+               g_strcmp0(gtk_widget_get_tooltip_text(w), second.c_str()) == 0;
+    }));
+    list = recent_folder_list(window);
+    assert(g_strcmp0(gtk_widget_get_tooltip_text(gtk_widget_get_first_child(list)), second.c_str()) == 0);
+    gtk_window_destroy(window);
+    settle();
+}
+
+static void check_files_scroll(GtkApplication *app, const fs::path &dir) {
+    fs::create_directories(dir / "Notes");
+    for (int i = 0; i < 90; ++i)
+        std::ofstream(dir / ("Note " + std::to_string(i) + ".md")) << "Note\n";
+    auto file = g_file_new_for_path((dir / "Note 0.md").c_str());
+    g_application_open(G_APPLICATION(app), &file, 1, "");
+    g_object_unref(file);
+    auto window = gtk_application_get_active_window(app);
+    auto selected = descendant(GTK_WIDGET(window), [](GtkWidget *w) {
+        return gtk_widget_has_css_class(w, "current-file-button");
+    });
+    assert(selected);
+    auto scroll = GTK_SCROLLED_WINDOW(gtk_widget_get_ancestor(selected, GTK_TYPE_SCROLLED_WINDOW));
+    auto adjustment = gtk_scrolled_window_get_vadjustment(scroll);
+    auto wait_for_frames = [] {
+        auto until = g_get_monotonic_time() + 300 * G_TIME_SPAN_MILLISECOND;
+        do {
+            settle();
+            g_usleep(5000);
+        } while (g_get_monotonic_time() < until);
+    };
+    wait_for_frames();
+    auto position = (gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment)) / 2;
+    assert(position > 0);
+    gtk_adjustment_set_value(adjustment, position);
+    wait_for_frames();
+    auto list = GTK_LIST_BOX(gtk_widget_get_ancestor(selected, GTK_TYPE_LIST_BOX));
+    auto row = gtk_list_box_get_row_at_y(list, position + gtk_adjustment_get_page_size(adjustment) / 2);
+    assert(row);
+    auto index = gtk_list_box_row_get_index(row);
+    auto file_button = descendant(GTK_WIDGET(row), [](GtkWidget *w) {
+        return gtk_widget_has_css_class(w, "sidebar-item-button");
+    });
+    assert(file_button && file_button != selected);
+    gtk_widget_grab_focus(file_button);
+    g_signal_emit_by_name(file_button, "clicked");
+    wait_for_frames();
+    position = gtk_adjustment_get_value(adjustment);
+    auto row_y = [&] {
+        auto current = gtk_list_box_get_row_at_index(list, index);
+        graphene_rect_t bounds;
+        assert(current && gtk_widget_compute_bounds(GTK_WIDGET(current), GTK_WIDGET(scroll), &bounds));
+        return bounds.origin.y;
+    };
+    auto initial_y = row_y();
+    auto check_position = [&](const char *action) {
+        wait_for_frames();
+        if (gtk_adjustment_get_value(adjustment) != position)
+            g_error("%s scrolled Files from %g to %g", action, position, gtk_adjustment_get_value(adjustment));
+        assert(row_y() == initial_y);
+    };
+    for (auto label : {"Source", "Write", "Source", "Write"}) {
+        auto toggle = descendant(GTK_WIDGET(window), [&](GtkWidget *w) {
+            return GTK_IS_TOGGLE_BUTTON(w) && g_strcmp0(gtk_button_get_label(GTK_BUTTON(w)), label) == 0;
+        });
+        assert(toggle);
+        gtk_widget_grab_focus(toggle);
+        g_signal_emit_by_name(toggle, "clicked");
+        check_position(label);
+        assert(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(toggle)));
+    }
+    for (auto icon : {"pan-down-symbolic", "open-menu-symbolic"}) {
+        auto menu = descendant(GTK_WIDGET(window), [&](GtkWidget *w) {
+            return GTK_IS_MENU_BUTTON(w) &&
+                   g_strcmp0(gtk_menu_button_get_icon_name(GTK_MENU_BUTTON(w)), icon) == 0;
+        });
+        assert(menu);
+        gtk_menu_button_popup(GTK_MENU_BUTTON(menu));
+        check_position(icon);
+        gtk_menu_button_popdown(GTK_MENU_BUTTON(menu));
+        check_position("Closing menu");
+    }
+    assert(gtk_widget_activate_action(GTK_WIDGET(window), "win.save", nullptr));
+    check_position("Save");
+    auto folder = descendant(GTK_WIDGET(window), [](GtkWidget *w) {
+        return GTK_IS_BUTTON(w) && g_strcmp0(gtk_widget_get_tooltip_text(w), "Notes") == 0;
+    });
+    assert(folder);
+    g_signal_emit_by_name(folder, "clicked");
+    check_position("Expanding a folder");
+    gtk_window_destroy(window);
+    settle();
+}
+
 int main() {
-    gtk_init();
     auto dir = g_dir_make_tmp("scrollcase-editor-rename-XXXXXX", nullptr);
     assert(dir);
     fs::path root(dir);
     g_free(dir);
+    g_setenv("XDG_STATE_HOME", (root / ".state").c_str(), true);
+    gtk_init();
     auto original = root / "Café.markdown", other = root / "Other.md";
     const std::string disk = "\xef\xbb\xbforiginal\r\n";
     std::ofstream(original) << disk;
@@ -91,6 +229,8 @@ int main() {
                             GApplicationFlags(G_APPLICATION_NON_UNIQUE | G_APPLICATION_HANDLES_OPEN));
     connect_editor_window(app);
     assert(g_application_register(G_APPLICATION(app), nullptr, nullptr));
+    check_recent_folders(app, root);
+    check_files_scroll(app, root / ".scroll");
     GFile *files[] = {g_file_new_for_path(root.c_str()), g_file_new_for_path(original.c_str())};
     g_application_open(G_APPLICATION(app), files, 2, "");
     for (auto file : files)
@@ -190,5 +330,5 @@ int main() {
     settle();
     g_object_unref(app);
     fs::remove_all(root);
-    std::cout << "GTK file rename checks passed\n";
+    std::cout << "GTK recent folder and file rename checks passed\n";
 }

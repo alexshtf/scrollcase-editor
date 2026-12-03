@@ -1,3 +1,31 @@
+scrollcase-editor (0.2.13) unstable; urgency=medium
+
+  * Clear focus before replacing sidebar rows so switching between Write
+    and Source or using the main menu keeps the Files list in place.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Thu, 03 Dec 2026 11:37:40 +0200
+
+scrollcase-editor (0.2.12) unstable; urgency=medium
+
+  * Keep the Files sidebar at its browsing position when dismissing menus,
+    saving the current file, or refreshing the folder tree.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Thu, 03 Dec 2026 08:58:53 +0200
+
+scrollcase-editor (0.2.11) unstable; urgency=medium
+
+  * Reopen recent workspace folders from the arrow beside Open Folder.
+    Remember the ten most recently opened folders across restarts.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Wed, 02 Dec 2026 22:26:12 +0200
+
+scrollcase-editor (0.2.10) unstable; urgency=medium
+
+  * Add a Show all fonts option to the code font picker so families such
+    as CMU Typewriter Text can be selected for code and Source mode.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Fri, 27 Nov 2026 15:47:00 +0200
+
 scrollcase-editor (0.2.9) unstable; urgency=medium
 
   * Save clipboard images as PNG assets with Ctrl+V or Paste asset image,

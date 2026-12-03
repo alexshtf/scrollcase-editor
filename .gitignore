@@ -2,6 +2,12 @@
 /debian/files
 /.extra/
 /.cache/
+/.agents/
+/.aws/
+/.codex/
 /compile_commands.json
+/*.deb
+/*.buildinfo
+/*.changes
 /core
 /core.[0-9]*
