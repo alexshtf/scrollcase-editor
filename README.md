@@ -1,6 +1,10 @@
 # Scrollcase
 
+I built Scrollcase **for my own writing**, and I hope you’ll find it useful too. The editor is fully vibe coded.
+
 Scrollcase is a native GNOME Markdown editor written in C++17 with GTK 4 and GtkSourceView 5. Write in a single document, click an equation to edit its LaTeX, and move the caret back into the prose to typeset it. Source mode uses the same document and undo history.
+
+![Editing a LaTeX equation in Scrollcase, previewing the result, and switching to Markdown source](docs/scrollcase-demo.gif)
 
 ## Run
 
