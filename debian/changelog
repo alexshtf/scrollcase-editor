@@ -1,3 +1,10 @@
+scrollcase-editor (0.2.16) unstable; urgency=medium
+
+  * Fix a MicroTeX preview crash when editing an unfinished label in an
+    aligned equation.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Fri, 11 Dec 2026 19:38:07 +0200
+
 scrollcase-editor (0.2.15) unstable; urgency=medium
 
   * End both vector and matrix macro expansions immediately after the letter.

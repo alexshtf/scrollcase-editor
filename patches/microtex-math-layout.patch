@@ -73,3 +73,32 @@
 +  if (tp.isArrayMode()) return sptrOf<CellForegroundAtom>(c);
 +  auto body = Formula(tp, tp.getOverArgument(), "", false, tp.isMathMode())._root;
 +  return body == nullptr ? nullptr : sptrOf<ColorAtom>(body, TRANSPARENT, c);
+
+Backport the group handling from MicroTeX openmath commit 97e4b5d1, with
+scope-based restoration because Scrollcase reuses the parser after errors.
+--- a/src/core/parser.cpp
++++ b/src/core/parser.cpp
+@@ -599,12 +599,20 @@ sptr<Atom> TeXParser::getArgument() {
+   if (ch == L_GROUP) {
+     Formula tf;
+-    Formula* tmp = _formula;
++    struct ParentContext {
++      TeXParser& parser;
++      Formula* formula;
++      bool arrayMode;
++      ~ParentContext() {
++        parser._formula = formula;
++        parser._arrayMode = arrayMode;
++      }
++    } parent{*this, _formula, _arrayMode};
+     _formula = &tf;
++    _arrayMode = false;
+     _pos++;
+     _group++;
+     parse();
+-    _formula = tmp;
+-    if (_formula->_root == nullptr) {
++    if (parent.formula->_root == nullptr) {
+       auto* rm = new RowAtom();
+       rm->add(tf._root);
+       return sptr<Atom>(rm);

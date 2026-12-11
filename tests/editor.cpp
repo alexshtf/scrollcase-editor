@@ -4,6 +4,8 @@
 #include "../src/filename_dialog.hpp"
 #include "../src/file_format.hpp"
 #include "../src/image_asset.hpp"
+#include "core/formula.h"
+#include "utils/exceptions.h"
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
@@ -125,6 +127,19 @@ static void check_math_layout() {
         assert(image.surface);
         return image;
     };
+    // A subscript has its own formula. An array-only command there must fail
+    // and leave the enclosing array as the parser's target.
+    tex::ArrayFormula array;
+    tex::TeXParser parser(false, LR"(x_{{\multirow{2}{*}{i}}})", &array, false);
+    try {
+        parser.parse();
+        assert(false && "array command accepted inside a subscript");
+    } catch (const tex::ex_parse &) {
+        assert(parser._formula == &array && parser.isArrayMode());
+    }
+    auto labeled = render(R"(\underbrace{x}_{i} = y)");
+    auto aligned = render(R"(\begin{aligned}\underbrace{x}_{i} &= y \\ y &= z\end{aligned})");
+    assert(aligned.height > labeled.height);
     for (std::string argument : {R"(_{\boldsymbol y})", R"(_{\substack{U\in R^d \\ Z\in R^n}})"}) {
         auto display = render("\\min" + argument);
         auto below = render("\\min\\limits" + argument);
