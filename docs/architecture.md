@@ -18,6 +18,7 @@ Open a file containing `café $x^2$`. Write mode can replace the equation on scr
 | `src/local_link.*` | Decodes local link paths and fragments and maps heading anchors to byte offsets. |
 | `src/filename_dialog.*` | Folder-scoped name entry and filename validation. The window performs the requested disk operation after the dialog accepts the name. |
 | `src/fonts.*` | Reads and writes font preferences under the user's configuration directory and applies them through the editor. |
+| `src/math_macros.*`, `src/math_macro_tab.*` | Compile JSON rules, expand commands within the parser's math ranges, and edit the configuration in a separate GtkSourceView with its own buffer and disk revision. |
 | `Makefile`, `patches/`, `data/` | Fetch and build pinned MicroTeX, apply the local layout patch to a build copy, install runtime fonts and the desktop entry. Change the patch for engine fixes. Generated sources live under `build/`. |
 | `tests/editor.cpp`, `tests/files.cpp` | Parser, encoding and GTK editing regressions, plus filesystem integration checks through live GTK window actions. |
 

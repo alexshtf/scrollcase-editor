@@ -2,6 +2,29 @@
 #include <algorithm>
 #include <regex>
 
+void Editor::set_math_macros(MathMacros macros) {
+    gtk_shortcut_set_trigger(math_shortcut, gtk_keyval_trigger_new(macros.key, macros.modifiers));
+    math_macros = std::move(macros);
+}
+
+std::string Editor::math_macro_shortcut_label() const {
+    g_autofree char *label = gtk_accelerator_get_label(math_macros.key, math_macros.modifiers);
+    return label;
+}
+
+bool Editor::expand_math_macro() {
+    if (gtk_text_buffer_get_has_selection(active_buffer()))
+        return false;
+    int caret = selection_range().a;
+    for (auto body : doc.math_input) {
+        if (auto expansion = math_macros.expand(contents, caret, body)) {
+            replace(expansion->trigger, expansion->text, expansion->cursor);
+            return true;
+        }
+    }
+    return false;
+}
+
 void Editor::undo(bool redo) {
     if (!(redo ? gtk_text_buffer_get_can_redo(history) : gtk_text_buffer_get_can_undo(history)))
         return;

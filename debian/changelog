@@ -1,3 +1,10 @@
+scrollcase-editor (0.2.14) unstable; urgency=medium
+
+  * Expand vector, matrix and norm macros with Tab in Write and Source.
+  * Add Customize Math Macros… to edit the shortcut and rules in a JSON tab.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Fri, 11 Dec 2026 17:50:00 +0200
+
 scrollcase-editor (0.2.13) unstable; urgency=medium
 
   * Clear focus before replacing sidebar rows so switching between Write

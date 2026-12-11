@@ -48,6 +48,7 @@ struct Document {
     std::vector<Span> links;
     std::vector<Syntax> syntax;
     std::vector<Object> objects;
+    std::vector<Range> math_input; // TeX bodies, including equations still being typed.
     std::vector<CodeBlock> code;
     std::vector<Range> block_spacing;
     std::vector<Heading> headings;

@@ -296,6 +296,16 @@ Editor::Editor() {
         }),
         this);
     gtk_widget_add_controller(view, keys);
+    auto shortcuts = gtk_shortcut_controller_new();
+    gtk_event_controller_set_propagation_phase(shortcuts, GTK_PHASE_CAPTURE);
+    math_shortcut = gtk_shortcut_new(nullptr, gtk_callback_action_new(
+        +[](GtkWidget *, GVariant *, gpointer data) -> gboolean {
+            auto e = static_cast<Editor *>(data);
+            return gtk_widget_has_focus(e->active_view()) && e->expand_math_macro();
+        }, this, nullptr));
+    gtk_shortcut_controller_add_shortcut(GTK_SHORTCUT_CONTROLLER(shortcuts), math_shortcut);
+    gtk_widget_add_controller(pane, shortcuts);
+    set_math_macros(MathMacros::parse(MathMacros::defaults));
     zoom_css = gtk_css_provider_new();
     gtk_style_context_add_provider_for_display(gtk_widget_get_display(view), GTK_STYLE_PROVIDER(zoom_css),
                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
@@ -641,7 +651,7 @@ void Editor::jump(int pos) {
     gtk_widget_grab_focus(active_view());
     gtk_text_view_scroll_to_iter(GTK_TEXT_VIEW(active_view()), &it, .1, false, 0, 0);
 }
-void Editor::replace(Range r, const std::string &content) {
+void Editor::replace(Range r, const std::string &content, int cursor) {
     auto b = active_buffer();
     auto a = iter(r.a), z = iter(r.b);
     gtk_text_buffer_begin_user_action(b);
@@ -649,6 +659,8 @@ void Editor::replace(Range r, const std::string &content) {
     gtk_text_buffer_delete(b, &a, &z);
     replacing = false;
     gtk_text_buffer_insert(b, &a, content.c_str(), content.size());
+    if (cursor >= 0)
+        gtk_text_iter_backward_chars(&a, g_utf8_strlen(content.data() + cursor, content.size() - cursor));
     gtk_text_buffer_place_cursor(b, &a);
     gtk_text_buffer_end_user_action(b);
 }

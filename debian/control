@@ -4,7 +4,8 @@ Priority: optional
 Maintainer: Alex Shtoff <alex.shtf@gmail.com>
 Build-Depends: git, patch, pkg-config, libgtk-4-dev (>= 4.14),
  libgtksourceview-5-dev, libcmark-gfm-dev, libcmark-gfm-extensions-dev,
- libpangomm-1.4-dev, libcairomm-1.0-dev, libtinyxml2-dev, libfontconfig-dev
+ libpangomm-1.4-dev, libcairomm-1.0-dev, libtinyxml2-dev, libfontconfig-dev,
+ nlohmann-json3-dev
 Rules-Requires-Root: no
 
 Package: scrollcase-editor

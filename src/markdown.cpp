@@ -293,7 +293,8 @@ struct Reader {
                 doc.block_spacing.push_back({lines[row], e + 1});
         }
     }
-    void math() {
+    std::vector<Range> math() {
+        std::vector<Range> bodies;
         for (int i = 0; i < size; ++i) {
             if (!inline_text[i] || protected_text[i])
                 continue;
@@ -307,7 +308,9 @@ struct Reader {
             std::string close = back ? (block ? "\\]" : "\\)") : (block ? "$$" : "$");
             int first = std::upper_bound(lines.begin(), lines.end(), i) - lines.begin() - 1;
             int row = first;
-            for (int j = i + k; j < size; ++j) {
+            int j = i + k;
+            bool closed = false, tex_command = false;
+            for (; j < size; ++j) {
                 if (s[j] == '\n') {
                     if (!block || row + 1 == int(lines.size()) || math_start(row + 1, first) < 0)
                         break;
@@ -317,8 +320,11 @@ struct Reader {
                 }
                 if (protected_text[j])
                     break;
+                if (s[j] == '\\' && j + 1 < size && isalpha((unsigned char)s[j + 1]) && !escaped(j))
+                    tex_command = true;
+                // TeX commands can leave a separator space just before the closing dollar.
                 if (s.compare(j, k, close) == 0 && !escaped(j) && j > i + k &&
-                    (block || back || !isspace((unsigned char)s[j - 1]))) {
+                    (block || back || tex_command || !isspace((unsigned char)s[j - 1]))) {
                     bool own_line = s.find_first_not_of(" \t", content_start[first]) == size_t(i) &&
                                     s.find_first_not_of(" \t", j + k) >= size_t(end(row + 1));
                     bool display = block && (own_line || (first != row && s[i + k] == '\n'));
@@ -339,6 +345,8 @@ struct Reader {
                             body_end = std::max(body_start, lines[row] - 1);
                     }
                     doc.objects.back().math_body = {body_start, body_end};
+                    bodies.push_back({i + k, j});
+                    closed = true;
                     bool standalone =
                         display && own_line && s.find_first_not_of(" \t>", lines[first]) == size_t(i);
                     if (standalone) {
@@ -350,7 +358,10 @@ struct Reader {
                     break;
                 }
             }
+            if (!closed && i + k < j)
+                bodies.push_back({i + k, j});
         }
+        return bodies;
     }
     Document run() {
         std::string shadow = s;
@@ -416,7 +427,7 @@ struct Reader {
             }
         }
         auto before = doc.objects.size();
-        math();
+        auto math_input = math();
         if (doc.objects.size() > before || restore_code) {
             // TeX subscripts, asterisks and escapes belong to TeX. Mask the islands
             // without moving cmark’s byte columns or altering the editable source.
@@ -449,6 +460,7 @@ struct Reader {
             for (auto &o : formulas)
                 doc.objects.push_back(std::move(o));
         }
+        doc.math_input = std::move(math_input);
         auto row_of = [&](int byte) {
             return int(std::upper_bound(lines.begin(), lines.end(), byte) - lines.begin()) - 1;
         };

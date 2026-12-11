@@ -129,6 +129,90 @@ static void check_recent_folders(GtkApplication *app, const fs::path &root) {
     settle();
 }
 
+static void check_macro_tab(GtkApplication *app, const fs::path &root) {
+    auto path = root / "Math.md";
+    std::ofstream(path) << "Writing $";
+    auto file = g_file_new_for_path(path.c_str());
+    g_application_open(G_APPLICATION(app), &file, 1, "");
+    g_object_unref(file);
+    auto window = gtk_application_get_active_window(app);
+    auto command = [&](const char *name) {
+        assert(gtk_widget_activate_action(GTK_WIDGET(window), name, nullptr));
+        settle();
+    };
+    command("win.source");
+    auto document = gtk_text_view_get_buffer(GTK_TEXT_VIEW(gtk_window_get_focus(window)));
+    GtkTextIter end;
+    gtk_text_buffer_get_end_iter(document, &end);
+    gtk_text_buffer_place_cursor(document, &end);
+    gtk_text_buffer_insert_at_cursor(document, "\\abs", -1);
+    command("win.customize-math-macros");
+    auto tabs = GTK_NOTEBOOK(descendant(GTK_WIDGET(window), [](GtkWidget *w) { return GTK_IS_NOTEBOOK(w); }));
+    assert(gtk_notebook_get_current_page(tabs) == 1);
+    auto view = gtk_window_get_focus(window);
+    assert(GTK_SOURCE_IS_VIEW(view));
+    auto config = gtk_text_view_get_buffer(GTK_TEXT_VIEW(view));
+    assert(config != document && buffer_text(config).find("v([a-z])") != std::string::npos);
+    assert(!g_action_group_get_action_enabled(G_ACTION_GROUP(window), "bold"));
+    const std::string json = R"({"macros":[{"trigger":"abs","template":"|$0|"}]})";
+    gtk_text_buffer_set_text(config, json.c_str(), -1);
+    command("win.customize-math-macros");
+    command("win.save");
+    auto settings = fs::path(g_get_user_config_dir()) / "scrollcase-editor" / "math-macros.json";
+    assert(read(settings) == json && read(path) == "Writing $");
+    gtk_text_buffer_set_text(config, "{", -1);
+    command("win.save");
+    assert(read(settings) == json && buffer_text(config) == "{");
+    assert(descendant(gtk_notebook_get_nth_page(tabs, 1), [](GtkWidget *w) {
+        return GTK_IS_LABEL(w) && gtk_widget_has_css_class(w, "error");
+    }));
+    gtk_notebook_set_current_page(tabs, 0);
+    command("win.expand-math-macro");
+    gtk_text_buffer_insert_at_cursor(document, "x", -1);
+    assert(buffer_text(document) == "Writing $|x|");
+    command("win.save");
+    assert(read(path) == "Writing $|x|" && read(settings) == json);
+    command("win.customize-math-macros");
+    assert(buffer_text(config) == "{");
+    gtk_window_close(window);
+    settle();
+    auto windows = gtk_window_get_toplevels();
+    GtkWindow *prompt = nullptr;
+    for (guint i = 0; i < g_list_model_get_n_items(windows); ++i) {
+        auto item = GTK_WINDOW(g_list_model_get_item(windows, i));
+        if (gtk_window_get_transient_for(item) == window) {
+            prompt = item;
+            break;
+        }
+        g_object_unref(item);
+    }
+    assert(prompt);
+    press(prompt, "Discard");
+    g_object_unref(prompt);
+    assert(!gtk_application_get_windows(app));
+    file = g_file_new_for_path(path.c_str());
+    g_application_open(G_APPLICATION(app), &file, 1, "");
+    g_object_unref(file);
+    window = gtk_application_get_active_window(app);
+    command("win.source");
+    document = gtk_text_view_get_buffer(GTK_TEXT_VIEW(gtk_window_get_focus(window)));
+    gtk_text_buffer_get_end_iter(document, &end);
+    gtk_text_buffer_place_cursor(document, &end);
+    gtk_text_buffer_insert_at_cursor(document, "\\abs", -1);
+    command("win.expand-math-macro");
+    assert(buffer_text(document) == "Writing $|x|||");
+    command("win.customize-math-macros");
+    config = gtk_text_view_get_buffer(GTK_TEXT_VIEW(gtk_window_get_focus(window)));
+    assert(buffer_text(config) == json);
+    std::ofstream(settings) << R"({"macros":[]})";
+    fs::last_write_time(settings, fs::last_write_time(settings) + std::chrono::seconds(2));
+    gtk_text_buffer_set_text(config, R"({"macros": []})", -1);
+    command("win.save");
+    assert(read(settings) == R"({"macros":[]})" && gtk_text_buffer_get_modified(config));
+    gtk_window_destroy(window);
+    settle();
+}
+
 static void check_files_scroll(GtkApplication *app, const fs::path &dir) {
     fs::create_directories(dir / "Notes");
     for (int i = 0; i < 90; ++i)
@@ -219,6 +303,7 @@ int main() {
     fs::path root(dir);
     g_free(dir);
     g_setenv("XDG_STATE_HOME", (root / ".state").c_str(), true);
+    g_setenv("XDG_CONFIG_HOME", (root / ".config").c_str(), true);
     gtk_init();
     auto original = root / "Café.markdown", other = root / "Other.md";
     const std::string disk = "\xef\xbb\xbforiginal\r\n";
@@ -230,6 +315,7 @@ int main() {
     connect_editor_window(app);
     assert(g_application_register(G_APPLICATION(app), nullptr, nullptr));
     check_recent_folders(app, root);
+    check_macro_tab(app, root);
     check_files_scroll(app, root / ".scroll");
     GFile *files[] = {g_file_new_for_path(root.c_str()), g_file_new_for_path(original.c_str())};
     g_application_open(G_APPLICATION(app), files, 2, "");
@@ -330,5 +416,5 @@ int main() {
     settle();
     g_object_unref(app);
     fs::remove_all(root);
-    std::cout << "GTK recent folder and file rename checks passed\n";
+    std::cout << "GTK macro tab, recent folder and file rename checks passed\n";
 }

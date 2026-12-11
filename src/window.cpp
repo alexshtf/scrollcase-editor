@@ -7,6 +7,7 @@
 #include "window.hpp"
 #include "editor.hpp"
 #include "fonts.hpp"
+#include "math_macro_tab.hpp"
 #include <glib/gstdio.h>
 #include <cerrno>
 #include <cstdio>
@@ -38,6 +39,9 @@ class Window : public std::enable_shared_from_this<Window> {
     GtkWindow *window;
     Editor editor;
     FontPreferences fonts{editor};
+    MathMacroTab macro_tab{editor};
+    GtkNotebook *tabs;
+    GtkWidget *document_label, *macro_label, *mode_switcher;
     GtkWidget *heading, *sidebar, *files, *outline, *workspace_folder_button, *counter, *mode;
     GtkWidget *searchbar, *searchentry;
     GtkPopover *recent_popover;
@@ -90,7 +94,7 @@ class Window : public std::enable_shared_from_this<Window> {
         mode = gtk_toggle_button_new();
         gtk_button_set_label(GTK_BUTTON(mode), "Source");
         gtk_widget_set_tooltip_text(mode, "Source mode (Ctrl+/)");
-        auto mode_switcher = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+        mode_switcher = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
         gtk_widget_add_css_class(mode_switcher, "mode-switcher");
         write_mode = gtk_toggle_button_new_with_label("Write");
         gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(mode), GTK_TOGGLE_BUTTON(write_mode));
@@ -105,7 +109,7 @@ class Window : public std::enable_shared_from_this<Window> {
         });
         auto save = icon("document-save-symbolic", "Save (Ctrl+S)");
         gtk_header_bar_pack_end(bar, save);
-        on_signal(save, "clicked", [this] { write(false); });
+        on_signal(save, "clicked", [this] { save_active(); });
         auto paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
         gtk_window_set_child(window, paned);
         sidebar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -193,7 +197,28 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_widget_set_vexpand(stack, true);
         gtk_box_append(GTK_BOX(sidebar), stack);
         auto main = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-        gtk_paned_set_end_child(GTK_PANED(paned), main);
+        tabs = GTK_NOTEBOOK(gtk_notebook_new());
+        gtk_notebook_set_show_border(tabs, false);
+        gtk_notebook_set_show_tabs(tabs, false);
+        gtk_paned_set_end_child(GTK_PANED(paned), GTK_WIDGET(tabs));
+        document_label = gtk_label_new("Untitled");
+        gtk_label_set_ellipsize(GTK_LABEL(document_label), PANGO_ELLIPSIZE_MIDDLE);
+        gtk_label_set_max_width_chars(GTK_LABEL(document_label), 32);
+        gtk_notebook_append_page(tabs, main, document_label);
+        auto macro_header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        macro_label = gtk_label_new("math-macros.json");
+        gtk_box_append(GTK_BOX(macro_header), macro_label);
+        auto close_macros = icon("window-close-symbolic", "Close math macros tab");
+        gtk_box_append(GTK_BOX(macro_header), close_macros);
+        gtk_notebook_append_page(tabs, macro_tab.page, macro_header);
+        gtk_widget_set_visible(macro_tab.page, false);
+        on_signal(close_macros, "clicked", [this] {
+            guard([this] {
+                gtk_notebook_set_current_page(tabs, 0);
+                gtk_widget_set_visible(macro_tab.page, false);
+                gtk_notebook_set_show_tabs(tabs, false);
+            }, true);
+        });
         auto line = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
         searchbar = gtk_search_bar_new();
         gtk_search_bar_set_child(GTK_SEARCH_BAR(searchbar), line);
@@ -255,7 +280,7 @@ class Window : public std::enable_shared_from_this<Window> {
         action(section, "New", "new", "<Control>n", [this] { guard([this] { set_document({}, {}); }); });
         action(section, "Open File…", "open", "<Control>o", [this] { choose(false); });
         action(section, "Open Folder…", "folder", "<Control><Shift>o", [this] { choose(true); });
-        action(section, "Save", "save", "<Control>s", [this] { write(false); });
+        action(section, "Save", "save", "<Control>s", [this] { save_active(); });
         action(section, "Save As…", "save-as", "<Control><Shift>s", [this] { write(true); });
         g_menu_append_section(model, nullptr, G_MENU_MODEL(section));
         g_object_unref(section);
@@ -285,7 +310,7 @@ class Window : public std::enable_shared_from_this<Window> {
                 if (GTK_IS_EDITABLE(focus))
                     gtk_widget_activate_action(focus, ("clipboard." + std::string(name)).c_str(), nullptr);
                 else
-                    g_signal_emit_by_name(editor.active_view(), (std::string(name) + "-clipboard").c_str());
+                    g_signal_emit_by_name(active_view(), (std::string(name) + "-clipboard").c_str());
             });
         }
         action(edit, "Select All", "select-all", nullptr, [this] {
@@ -293,7 +318,7 @@ class Window : public std::enable_shared_from_this<Window> {
             if (GTK_IS_EDITABLE(focus))
                 gtk_editable_select_region(GTK_EDITABLE(focus), 0, -1);
             else
-                g_signal_emit_by_name(editor.active_view(), "select-all", true);
+                g_signal_emit_by_name(active_view(), "select-all", true);
         });
         g_menu_append_submenu(model, "Edit", G_MENU_MODEL(edit));
         g_object_unref(edit);
@@ -328,15 +353,12 @@ class Window : public std::enable_shared_from_this<Window> {
         g_object_unref(format);
         document_actions = {"select-lines", "duplicate", "delete-lines", "move-up", "move-down",
                             "bold", "italic", "inline-code", "strike", "inline-math", "link", "insert-image-asset",
-                            "paste-asset-image", "heading", "quote", "bullets", "task", "code", "equation", "table"};
-        g_signal_connect_swapped(window, "notify::focus-widget", G_CALLBACK(+[](Window *w) {
-            bool enabled = !GTK_IS_EDITABLE(gtk_window_get_focus(w->window));
-            for (const auto &name : w->document_actions) {
-                auto action = g_action_map_lookup_action(G_ACTION_MAP(w->window), name.c_str());
-                g_simple_action_set_enabled(G_SIMPLE_ACTION(action), enabled);
-            }
-        }), this);
+                            "paste-asset-image", "heading", "quote", "bullets", "task", "code", "equation", "table",
+                            "expand-math-macro"};
         section = g_menu_new();
+        auto macro_section = section;
+        action(section, "Expand Math Macro", "expand-math-macro", nullptr, [this] { editor.expand_math_macro(); });
+        action(section, "Customize Math Macros…", "customize-math-macros", nullptr, [this] { customize_macros(); });
         action(section, "Source Mode", "source", "<Control>slash", [this] {
             gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(editor.source ? write_mode : mode), true);
         });
@@ -361,6 +383,27 @@ class Window : public std::enable_shared_from_this<Window> {
         g_object_unref(zoom_menu);
         gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(menu), G_MENU_MODEL(model));
         g_object_unref(model);
+        // Tab belongs to the focused editor. A window accelerator would also intercept navigation.
+        on_signal(GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(menu))), "show", [this, macro_section] {
+            auto label = "Expand Math Macro (" + editor.math_macro_shortcut_label() + ")";
+            g_autofree char *current = nullptr;
+            g_menu_model_get_item_attribute(G_MENU_MODEL(macro_section), 0, G_MENU_ATTRIBUTE_LABEL, "s", &current);
+            if (g_strcmp0(label.c_str(), current) != 0) {
+                g_menu_remove(macro_section, 0);
+                g_menu_insert(macro_section, 0, label.c_str(), "win.expand-math-macro");
+            }
+        });
+        g_signal_connect_swapped(window, "notify::focus-widget", G_CALLBACK(+[](Window *w) {
+            w->update_actions();
+        }), this);
+        g_signal_connect_swapped(tabs, "notify::page", G_CALLBACK(+[](Window *w) {
+            w->update_actions();
+            w->update_titles(w->dirty());
+            gtk_widget_grab_focus(w->active_view());
+        }), this);
+        g_signal_connect_swapped(macro_tab.buffer, "modified-changed", G_CALLBACK(+[](Window *w) {
+            w->update_titles(w->dirty());
+        }), this);
         editor.open_link = [this](const std::string &url) {
             if (url.empty())
                 return;
@@ -384,11 +427,13 @@ class Window : public std::enable_shared_from_this<Window> {
         };
         g_signal_connect(window, "close-request", G_CALLBACK(+[](GtkWindow *, gpointer p) -> gboolean {
                              auto w = static_cast<Window *>(p);
-                             if (w->closing || !w->dirty())
+                             if (w->closing || (!w->dirty() && !w->macros_dirty()))
                                  return false;
                              w->guard([w] {
-                                 w->closing = true;
-                                 gtk_window_close(w->window);
+                                 w->guard([w] {
+                                     w->closing = true;
+                                     gtk_window_close(w->window);
+                                 }, true);
                              });
                              return true;
                          }),
@@ -427,6 +472,43 @@ class Window : public std::enable_shared_from_this<Window> {
     void toggle_sidebar() {
         gtk_widget_set_visible(sidebar, !gtk_widget_get_visible(sidebar));
     }
+    bool editing_macros() const {
+        return gtk_notebook_get_current_page(tabs) == 1;
+    }
+    bool macros_dirty() const {
+        return gtk_widget_get_visible(macro_tab.page) && macro_tab.dirty();
+    }
+    GtkWidget *active_view() const {
+        return editing_macros() ? macro_tab.view : editor.active_view();
+    }
+    void update_actions() {
+        bool document = !editing_macros();
+        auto enable = [&](const char *name, bool enabled) {
+            auto action = g_action_map_lookup_action(G_ACTION_MAP(window), name);
+            g_simple_action_set_enabled(G_SIMPLE_ACTION(action), enabled);
+        };
+        bool edit_document = document && !GTK_IS_EDITABLE(gtk_window_get_focus(window));
+        for (const auto &name : document_actions)
+            enable(name.c_str(), edit_document);
+        for (auto name : {"source", "save-as", "find", "find-next", "find-previous"})
+            enable(name, document);
+        gtk_widget_set_sensitive(mode_switcher, document);
+    }
+    void customize_macros() {
+        if (!gtk_widget_get_visible(macro_tab.page)) {
+            macro_tab.load();
+            gtk_widget_set_visible(macro_tab.page, true);
+            gtk_notebook_set_show_tabs(tabs, true);
+        }
+        gtk_notebook_set_current_page(tabs, 1);
+        gtk_widget_grab_focus(macro_tab.view);
+    }
+    void save_active() {
+        if (editing_macros())
+            macro_tab.save();
+        else
+            write(false);
+    }
     bool dirty() const {
         return gtk_text_buffer_get_modified(GTK_TEXT_BUFFER(editor.source_buffer())) &&
                editor.text() != saved;
@@ -436,16 +518,16 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_alert_dialog_show(d, window);
         g_object_unref(d);
     }
-    void guard(Callback next) {
+    void guard(Callback next, bool macros = false) {
         if (dialog)
             return;
-        if (!dirty()) {
+        if (!(macros ? macros_dirty() : dirty())) {
             next();
             return;
         }
         dialog = true;
-        auto d = gtk_alert_dialog_new("Save changes to %s?",
-                                      path.empty() ? "Untitled" : path.filename().c_str());
+        auto name = macros ? macro_tab.path.filename() : path.filename();
+        auto d = gtk_alert_dialog_new("Save changes to %s?", name.empty() ? "Untitled" : name.c_str());
         const char *buttons[] = {"Cancel", "Discard", "Save", nullptr};
         gtk_alert_dialog_set_buttons(d, buttons);
         gtk_alert_dialog_set_cancel_button(d, 0);
@@ -453,6 +535,7 @@ class Window : public std::enable_shared_from_this<Window> {
         struct Pending {
             std::weak_ptr<Window> owner;
             Callback next;
+            bool macros;
         };
         gtk_alert_dialog_choose(
             d, window, nullptr,
@@ -465,10 +548,16 @@ class Window : public std::enable_shared_from_this<Window> {
                 w->dialog = false;
                 if (choice == 1)
                     p->next();
-                if (choice == 2)
-                    w->write(false, std::move(p->next));
+                if (choice == 2) {
+                    if (p->macros) {
+                        w->customize_macros();
+                        if (w->macro_tab.save())
+                            p->next();
+                    } else
+                        w->write(false, std::move(p->next));
+                }
             },
-            new Pending{weak_from_this(), std::move(next)});
+            new Pending{weak_from_this(), std::move(next), macros});
         g_object_unref(d);
     }
     enum class Picker { Document, Folder, Image, SavePng };
@@ -668,6 +757,7 @@ class Window : public std::enable_shared_from_this<Window> {
             return;
         }
         if (absolute == path) {
+            gtk_notebook_set_current_page(tabs, 0);
             jump_to_heading(fragment);
             return;
         }
@@ -858,6 +948,7 @@ class Window : public std::enable_shared_from_this<Window> {
         g_free(tag);
     }
     void set_document(const fs::path &name, std::string value) {
+        gtk_notebook_set_current_page(tabs, 0);
         path = name;
         etag.clear();
         value = format.decode(std::move(value));
@@ -936,7 +1027,12 @@ class Window : public std::enable_shared_from_this<Window> {
         auto focus = gtk_window_get_focus(window);
         if (GTK_IS_EDITABLE(focus))
             gtk_widget_activate_action(focus, redo ? "text.redo" : "text.undo", nullptr);
-        else
+        else if (editing_macros()) {
+            if (redo)
+                gtk_text_buffer_redo(macro_tab.buffer);
+            else
+                gtk_text_buffer_undo(macro_tab.buffer);
+        } else
             editor.undo(redo);
     }
     void repeat_find(bool forward) {
@@ -1141,21 +1237,33 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_widget_set_tooltip_text(workspace_folder_button, root.c_str());
         branch(root, 0, scroll_to_current);
     }
-    void update() {
+    void update_titles(bool document_dirty) {
         std::string title = path.empty() ? "Untitled" : path.filename().string();
-        auto text = editor.text();
-        if (gtk_text_buffer_get_modified(GTK_TEXT_BUFFER(editor.source_buffer())) && text != saved)
+        if (document_dirty)
             title += " •";
-        gtk_label_set_text(GTK_LABEL(heading), title.c_str());
+        gtk_label_set_text(GTK_LABEL(document_label), title.c_str());
+        std::string macro_title = "math-macros.json";
+        if (macros_dirty())
+            macro_title += " •";
+        gtk_label_set_text(GTK_LABEL(macro_label), macro_title.c_str());
         std::string location = path.empty() ? std::string() : path.parent_path().filename().string();
         if (!root.empty() && path.parent_path() != root) {
             auto rel = path.parent_path().lexically_relative(root);
             if (!path.empty() && !rel.empty() && *rel.begin() != "..")
                 location = root.filename().string() + "  /  " + rel.string();
         }
+        if (editing_macros()) {
+            title = macro_title;
+            location = macro_tab.path.parent_path().string();
+        }
+        gtk_label_set_text(GTK_LABEL(heading), title.c_str());
         gtk_label_set_text(GTK_LABEL(subtitle), location.c_str());
         gtk_widget_set_visible(subtitle, !location.empty());
         gtk_window_set_title(window, (title + " — Scrollcase").c_str());
+    }
+    void update() {
+        auto text = editor.text();
+        update_titles(gtk_text_buffer_get_modified(GTK_TEXT_BUFFER(editor.source_buffer())) && text != saved);
         int words = 0;
         bool space = true;
         for (auto p = text.c_str(); *p; p = g_utf8_next_char(p)) {
@@ -1175,8 +1283,10 @@ class Window : public std::enable_shared_from_this<Window> {
             for (size_t i = 0; i < outline_labels.size(); ++i) {
                 auto &h = outline_labels[i];
                 row(outline, h.second, nullptr, h.first - 1, false, [this, i] {
-                    if (i < editor.doc.headings.size())
+                    if (i < editor.doc.headings.size()) {
+                        gtk_notebook_set_current_page(tabs, 0);
                         editor.jump(editor.doc.headings[i].offset);
+                    }
                 });
             }
         }

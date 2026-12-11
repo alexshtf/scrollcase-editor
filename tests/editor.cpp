@@ -588,6 +588,79 @@ static void check_copy_code(Editor &editor) {
     gtk_window_set_default_size(window, original_width, original_height);
 }
 
+static void check_macro_rules() {
+    auto macros = MathMacros::parse(R"json({
+        "shortcut": "Alt+/",
+        "macros": [
+            {"trigger":"v(alpha|beta)", "template":"α$0\\$1$$"},
+            {"trigger":"v([a-z]+)", "template":"$1"}
+        ]
+    })json");
+    assert(macros.key == GDK_KEY_slash && macros.modifiers == GDK_ALT_MASK);
+    auto match = macros.expand("\\vbeta", 6, {0, 6});
+    assert(match && match->text == "α\\beta$" && match->cursor == 2);
+    assert(!macros.expand("\\vbeta", 4, {0, 6}));
+    for (auto json : {"{", "1e1000", R"({"macros":null})", R"({"macros":[{"trigger":"[","template":""}]})",
+                      R"({"macros":[{"trigger":"x","template":"$1"}]})",
+                      R"({"macros":[{"trigger":"x","template":"$0$0"}]})",
+                      R"({"macros":[],"shortcut":"NoSuchKey"})"}) {
+        try {
+            MathMacros::parse(json);
+            assert(false && "Invalid macro configuration accepted");
+        } catch (const MacroConfigError &) {}
+    }
+}
+
+static void check_math_macros(Editor &editor) {
+    assert(!editor.source);
+    for (int mode = 0; mode < 2; ++mode) {
+        const std::string start = "é $x$ and $\\nrm$";
+        editor.load(start, ".");
+        editor.jump(start.size() - 1);
+        assert(editor.expand_math_macro());
+        assert(editor.text() == "é $x$ and $\\| \\|$");
+        type_text(editor, "\\vu");
+        assert(editor.expand_math_macro());
+        assert(editor.text() == "é $x$ and $\\| \\boldsymbol u \\|$");
+        editor.undo(false);
+        assert(editor.text() == "é $x$ and $\\| \\vu\\|$");
+        editor.undo(true);
+        type_text(editor, "2");
+        assert(editor.text() == "é $x$ and $\\| \\boldsymbol u 2\\|$");
+
+        for (std::string math : {"$\\vu$", "\\(\\vu\\)", "$$\\vu$$", "> $$\n> \\vu\n> $$",
+                                 "still typing $\\vu", "\\[\n\\vu"}) {
+            auto macro = math.find("\\vu");
+            editor.load(math, ".");
+            editor.jump(macro + 3);
+            assert(editor.expand_math_macro());
+            math.replace(macro, 3, "\\boldsymbol u ");
+            assert(editor.text() == math);
+            editor.refresh();
+            if (math.front() == '$')
+                assert(!editor.doc.objects.empty());
+        }
+        for (std::string other : {"plain \\vu", "$\\vU$", "$\\vuu$", "$\\\\vu$", "escaped \\$\\vu",
+                                  "~~~tex\n$\\vu$\n~~~", "\x60$\\vu$\x60", "$x$ then \\vu"}) {
+            editor.load(other, ".");
+            editor.jump(other.find_last_of("uU") + 1);
+            assert(!editor.expand_math_macro() && editor.text() == other);
+        }
+        editor.load("$\\mA$", ".");
+        editor.jump(4);
+        auto buffer = editor.active_buffer();
+        GtkTextIter end, start_iter;
+        gtk_text_buffer_get_iter_at_mark(buffer, &end, gtk_text_buffer_get_insert(buffer));
+        start_iter = end;
+        gtk_text_iter_backward_char(&start_iter);
+        gtk_text_buffer_select_range(buffer, &end, &start_iter);
+        assert(!editor.expand_math_macro() && editor.selected_text() == "A");
+        editor.jump(4);
+        assert(editor.expand_math_macro() && editor.text() == "$\\boldsymbol A$");
+        editor.toggle();
+    }
+}
+
 static void check_block_selection(Editor &editor) {
     const std::string document = "Prose $x$\n\n~~~python\nα()\nβ()\n~~~\n\n"
                                  "$$\nx + y\n- z\n$$\n\n\\[w\\]\n\n> ```\n> quoted\n> ```\n\n"
@@ -694,6 +767,7 @@ int main(int argc, char **argv) {
     assert(format.decode("legacy\rtext\r") == "legacy\ntext\n");
     assert(format.encode("next\n", "legacy\ntext\n") == "next\r");
     check_quote_parser();
+    check_macro_rules();
     const std::string sample = "---\ntitle: '$not_math$'\n---\n\n# Résumé\n\n"
                                "α **bold** $$x_1$$ and `$not_math$`.\n\n"
                                "$$\n\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}\n$$\n\n"
@@ -1028,6 +1102,7 @@ int main(int argc, char **argv) {
     editor.toggle();
     assert(gtk_text_buffer_get_char_count(b) > gtk_text_buffer_get_char_count(raw));
     check_quote_layout(editor);
+    check_math_macros(editor);
     render_frames(70);
     int window_width = gtk_widget_get_width(win);
     int narrow = gtk_widget_get_width(editor.view);

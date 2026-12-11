@@ -1,5 +1,6 @@
 #pragma once
 #include "markdown.hpp"
+#include "math_macros.hpp"
 #include "visual.hpp"
 #include <gtksourceview/gtksource.h>
 #include <functional>
@@ -46,7 +47,10 @@ class Editor {
     }
     using SelectionBookmark = std::function<std::optional<Range>()>;
     SelectionBookmark bookmark_selection();
-    void replace(Range, const std::string &);
+    void replace(Range, const std::string &, int cursor = -1);
+    void set_math_macros(MathMacros macros);
+    std::string math_macro_shortcut_label() const;
+    bool expand_math_macro();
     void add_context_menu(GMenuModel *section);
     void select_lines();
     void duplicate();
@@ -69,6 +73,8 @@ class Editor {
 
   private:
     GtkTextBuffer *history;
+    MathMacros math_macros;
+    GtkShortcut *math_shortcut;
     GtkWidget *stack, *source_view, *write_overlay;
     GtkCssProvider *zoom_css;
     std::string prose_family = "Noto Serif", code_family = "DejaVu Sans Mono";
