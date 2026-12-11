@@ -54,6 +54,7 @@ class Window : public std::enable_shared_from_this<Window> {
     std::vector<std::pair<int, std::string>> outline_labels;
     std::string saved, etag;
     FileFormat format;
+    std::shared_ptr<GCancellable> save_requests;
     bool dialog = false, closing = false;
     std::map<std::string, Callback> commands;
     std::vector<std::string> document_actions;
@@ -948,6 +949,10 @@ class Window : public std::enable_shared_from_this<Window> {
         g_free(tag);
     }
     void set_document(const fs::path &name, std::string value) {
+        // Another launch can replace the document while Save As is open.
+        if (save_requests)
+            g_cancellable_cancel(save_requests.get());
+        save_requests.reset(g_cancellable_new(), g_object_unref);
         gtk_notebook_set_current_page(tabs, 0);
         path = name;
         etag.clear();
@@ -972,26 +977,22 @@ class Window : public std::enable_shared_from_this<Window> {
         }
         struct Save {
             std::weak_ptr<Window> owner;
+            std::shared_ptr<GCancellable> cancellable;
             Callback done;
         };
         gtk_file_dialog_save(
-            d, window, nullptr,
+            d, window, save_requests.get(),
             +[](GObject *o, GAsyncResult *r, gpointer p) {
                 std::unique_ptr<Save> s(static_cast<Save *>(p));
+                g_autoptr(GFile) f = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(o), r, nullptr);
                 auto w = s->owner.lock();
-                if (!w)
+                if (!w || !f || g_cancellable_is_cancelled(s->cancellable.get()))
                     return;
-                auto f = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(o), r, nullptr);
-                if (!f)
-                    return;
-                auto dest = g_file_get_path(f);
-                g_object_unref(f);
-                if (dest) {
+                g_autofree char *dest = g_file_get_path(f);
+                if (dest)
                     w->save_to(dest, std::move(s->done));
-                    g_free(dest);
-                }
             },
-            new Save{weak_from_this(), std::move(done)});
+            new Save{weak_from_this(), save_requests, std::move(done)});
         g_object_unref(d);
     }
     void save_to(const fs::path &dest, Callback done) {

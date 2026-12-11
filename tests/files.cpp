@@ -129,6 +129,44 @@ static void check_recent_folders(GtkApplication *app, const fs::path &root) {
     settle();
 }
 
+static GtkWindow *transient_for(GtkWindow *window) {
+    auto windows = gtk_window_get_toplevels();
+    for (guint i = 0; i < g_list_model_get_n_items(windows); ++i) {
+        auto item = GTK_WINDOW(g_list_model_get_item(windows, i));
+        if (gtk_window_get_transient_for(item) == window)
+            return item;
+        g_object_unref(item);
+    }
+    return nullptr;
+}
+
+static void check_save_as(GtkApplication *app, const fs::path &first, const fs::path &second) {
+    auto open = [&](const fs::path &path) {
+        auto file = g_file_new_for_path(path.c_str());
+        g_application_open(G_APPLICATION(app), &file, 1, "");
+        g_object_unref(file);
+        settle();
+    };
+    open(first);
+    auto window = gtk_application_get_active_window(app);
+    assert(gtk_widget_activate_action(GTK_WIDGET(window), "win.save-as", nullptr));
+    settle();
+    auto chooser = transient_for(window);
+    assert(chooser && gtk_widget_get_visible(GTK_WIDGET(chooser)));
+
+    // A second launch can open a file in this window despite the modal chooser.
+    open(second);
+    for (int i = 0; i < 200 && gtk_widget_get_visible(GTK_WIDGET(chooser)); ++i) {
+        settle();
+        g_usleep(5000);
+    }
+    assert(!gtk_widget_get_visible(GTK_WIDGET(chooser)));
+    assert(gtk_window_get_title(window) == second.filename().string() + " — Scrollcase");
+    g_object_unref(chooser);
+    gtk_window_destroy(window);
+    settle();
+}
+
 static void check_macro_tab(GtkApplication *app, const fs::path &root) {
     auto path = root / "Math.md";
     std::ofstream(path) << "Writing $";
@@ -176,16 +214,7 @@ static void check_macro_tab(GtkApplication *app, const fs::path &root) {
     assert(buffer_text(config) == "{");
     gtk_window_close(window);
     settle();
-    auto windows = gtk_window_get_toplevels();
-    GtkWindow *prompt = nullptr;
-    for (guint i = 0; i < g_list_model_get_n_items(windows); ++i) {
-        auto item = GTK_WINDOW(g_list_model_get_item(windows, i));
-        if (gtk_window_get_transient_for(item) == window) {
-            prompt = item;
-            break;
-        }
-        g_object_unref(item);
-    }
+    auto prompt = transient_for(window);
     assert(prompt);
     press(prompt, "Discard");
     g_object_unref(prompt);
@@ -304,6 +333,8 @@ int main() {
     g_free(dir);
     g_setenv("XDG_STATE_HOME", (root / ".state").c_str(), true);
     g_setenv("XDG_CONFIG_HOME", (root / ".config").c_str(), true);
+    g_setenv("XDG_DATA_HOME", (root / ".data").c_str(), true);
+    g_setenv("GDK_DEBUG", "no-portals", true); // Inspect the in-process file chooser.
     gtk_init();
     auto original = root / "Café.markdown", other = root / "Other.md";
     const std::string disk = "\xef\xbb\xbforiginal\r\n";
@@ -315,6 +346,7 @@ int main() {
     connect_editor_window(app);
     assert(g_application_register(G_APPLICATION(app), nullptr, nullptr));
     check_recent_folders(app, root);
+    check_save_as(app, original, other);
     check_macro_tab(app, root);
     check_files_scroll(app, root / ".scroll");
     GFile *files[] = {g_file_new_for_path(root.c_str()), g_file_new_for_path(original.c_str())};
