@@ -102,3 +102,15 @@ scope-based restoration because Scrollcase reuses the parser after errors.
        auto* rm = new RowAtom();
        rm->add(tf._root);
        return sptr<Atom>(rm);
+
+An unfinished style command can consume only whitespace while typing.
+Let the editor show the source until the command has a body.
+--- a/src/atom/atom_impl.h
++++ b/src/atom/atom_impl.h
+@@ -834,5 +834,6 @@
+   StyleAtom(TexStyle style, const sptr<Atom>& a) {
++    if (a == nullptr) throw ex_parse("Missing formula after style command");
+     _style = style;
+     _at = a;
+     _type = a->_type;
+   }

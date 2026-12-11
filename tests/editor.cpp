@@ -127,6 +127,16 @@ static void check_math_layout() {
         assert(image.surface);
         return image;
     };
+    // An unfinished style or an empty inline formula can leave MicroTeX with
+    // no atom to style. Keep the source visible until there is something to render.
+    for (auto source : {"$$\n\\displaystyle\n$$", "$$\n\\textstyle\n$$", "$$\n\\scriptstyle\n$$",
+                        "$$\n\\scriptscriptstyle\n$$", R"(prose \( \))", "prose $%$"}) {
+        auto doc = parse_markdown(source);
+        assert(doc.objects.size() == 1);
+        assert(!paint_object(doc.objects.front(), ".", 780, false).surface);
+    }
+    auto complete = render("\n\\displaystyle x\n");
+    assert(complete.width == render("x").width);
     // A subscript has its own formula. An array-only command there must fail
     // and leave the enclosing array as the parser's target.
     tex::ArrayFormula array;
