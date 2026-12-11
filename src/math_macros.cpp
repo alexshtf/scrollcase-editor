@@ -7,7 +7,7 @@ using Json = nlohmann::json;
 const char MathMacros::defaults[] = R"json({
   "shortcut": "Tab",
   "macros": [
-    { "trigger": "v([a-z])", "template": "\\boldsymbol $1 " },
+    { "trigger": "v([a-z])", "template": "\\boldsymbol $1" },
     { "trigger": "m([A-Z])", "template": "\\boldsymbol $1" },
     { "trigger": "nrm",      "template": "\\| $0\\|" }
   ]

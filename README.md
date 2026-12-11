@@ -25,7 +25,7 @@ The first build fetches a pinned revision of MicroTeX. The build keeps its math 
 
 Run `make deb` from the checkout. This uses `dpkg-dev` and the build dependencies above and prints the path to `build/scrollcase-editor_<version>_<architecture>.deb`. Building the package runs as your regular user. The package includes the GNOME launcher and the math fonts and declares the runtime libraries detected on the build system.
 
-To install it, pass the printed path to `sudo apt install`, for example `sudo apt install ./build/scrollcase-editor_0.2.14_amd64.deb`. Set the version for a new release in `debian/changelog`.
+To install it, pass the printed path to `sudo apt install`, for example `sudo apt install ./build/scrollcase-editor_0.2.15_amd64.deb`. Set the version for a new release in `debian/changelog`.
 
 ## Editing
 
@@ -63,7 +63,7 @@ Files are saved as UTF-8 Markdown. The editor preserves a UTF-8 byte-order mark 
 
 ## Math macros
 
-Inside an equation, Tab expands `\vu` to `\boldsymbol u ` (including the trailing space), `\mA` to `\boldsymbol A`, and `\nrm` to `\| \|` with the caret between the bars. The vector rule accepts any lowercase Latin letter and the matrix rule accepts any uppercase Latin letter. Undo restores the typed command in one step.
+Inside an equation, Tab expands `\vx` to `\boldsymbol x` and `\mL` to `\boldsymbol L`. Both leave the caret immediately after the letter, ready for a subscript or superscript. The vector rule accepts any lowercase Latin letter and the matrix rule accepts any uppercase Latin letter. Expanding `\nrm` inserts `\| \|` with the caret between the bars. Undo restores the typed command in one step.
 
 Choose **Customize Math Macros…** in the main menu to edit the rules beside your document. Ctrl+S validates the JSON, applies it immediately, and saves it to `$XDG_CONFIG_HOME/scrollcase-editor/math-macros.json` (normally under `~/.config`). If there is an error, the tab shows the reason and the last working rules stay active.
 

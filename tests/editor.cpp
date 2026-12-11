@@ -619,14 +619,14 @@ static void check_math_macros(Editor &editor) {
         editor.jump(start.size() - 1);
         assert(editor.expand_math_macro());
         assert(editor.text() == "é $x$ and $\\| \\|$");
-        type_text(editor, "\\vu");
+        type_text(editor, "\\vx");
         assert(editor.expand_math_macro());
-        assert(editor.text() == "é $x$ and $\\| \\boldsymbol u \\|$");
+        assert(editor.text() == "é $x$ and $\\| \\boldsymbol x\\|$");
         editor.undo(false);
-        assert(editor.text() == "é $x$ and $\\| \\vu\\|$");
+        assert(editor.text() == "é $x$ and $\\| \\vx\\|$");
         editor.undo(true);
-        type_text(editor, "2");
-        assert(editor.text() == "é $x$ and $\\| \\boldsymbol u 2\\|$");
+        type_text(editor, "_t");
+        assert(editor.text() == "é $x$ and $\\| \\boldsymbol x_t\\|$");
 
         for (std::string math : {"$\\vu$", "\\(\\vu\\)", "$$\\vu$$", "> $$\n> \\vu\n> $$",
                                  "still typing $\\vu", "\\[\n\\vu"}) {
@@ -634,7 +634,7 @@ static void check_math_macros(Editor &editor) {
             editor.load(math, ".");
             editor.jump(macro + 3);
             assert(editor.expand_math_macro());
-            math.replace(macro, 3, "\\boldsymbol u ");
+            math.replace(macro, 3, "\\boldsymbol u");
             assert(editor.text() == math);
             editor.refresh();
             if (math.front() == '$')
@@ -646,7 +646,7 @@ static void check_math_macros(Editor &editor) {
             editor.jump(other.find_last_of("uU") + 1);
             assert(!editor.expand_math_macro() && editor.text() == other);
         }
-        editor.load("$\\mA$", ".");
+        editor.load("$\\mL$", ".");
         editor.jump(4);
         auto buffer = editor.active_buffer();
         GtkTextIter end, start_iter;
@@ -654,9 +654,11 @@ static void check_math_macros(Editor &editor) {
         start_iter = end;
         gtk_text_iter_backward_char(&start_iter);
         gtk_text_buffer_select_range(buffer, &end, &start_iter);
-        assert(!editor.expand_math_macro() && editor.selected_text() == "A");
+        assert(!editor.expand_math_macro() && editor.selected_text() == "L");
         editor.jump(4);
-        assert(editor.expand_math_macro() && editor.text() == "$\\boldsymbol A$");
+        assert(editor.expand_math_macro() && editor.text() == "$\\boldsymbol L$");
+        type_text(editor, "^T");
+        assert(editor.text() == "$\\boldsymbol L^T$");
         editor.toggle();
     }
 }

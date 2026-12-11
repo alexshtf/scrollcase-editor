@@ -1,3 +1,9 @@
+scrollcase-editor (0.2.15) unstable; urgency=medium
+
+  * End both vector and matrix macro expansions immediately after the letter.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Fri, 11 Dec 2026 19:19:00 +0200
+
 scrollcase-editor (0.2.14) unstable; urgency=medium
 
   * Expand vector, matrix and norm macros with Tab in Write and Source.
