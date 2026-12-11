@@ -508,6 +508,48 @@ static void check_decoration_frames(Editor &editor) {
     assert(decorations().empty());
 }
 
+static void check_live_preview_deletion(Editor &editor) {
+    const std::string formula = "$$\nα + 1\n$$";
+    const std::string original = "Intro\n\n" + formula + "\n\nAfter";
+    editor.load(original, ".");
+    editor.jump(original.find("α"));
+    editor.refresh();
+    auto buffer = editor.active_buffer();
+    auto source = GTK_TEXT_BUFFER(editor.source_buffer());
+    for (bool backspace : {false, true}) {
+        GtkTextIter at;
+        gtk_text_buffer_get_iter_at_line_offset(buffer, &at, 4, 2); // Just after the closing $$.
+        assert(gtk_text_iter_get_child_anchor(&at));
+        if (backspace)
+            gtk_text_iter_forward_char(&at);
+        gtk_text_buffer_place_cursor(buffer, &at);
+        if (backspace)
+            g_signal_emit_by_name(editor.view, "backspace");
+        else
+            g_signal_emit_by_name(editor.view, "delete-from-cursor", GTK_DELETE_CHARS, 1);
+        editor.refresh();
+        assert(editor.text() == original);
+        assert(!gtk_text_buffer_get_modified(source) && !gtk_text_buffer_get_can_undo(source));
+    }
+    select_first_preview(editor);
+    assert(editor.selected_text().empty());
+    GtkTextIter start, end;
+    gtk_text_buffer_get_iter_at_line(buffer, &start, 4);
+    gtk_text_buffer_get_iter_at_line(buffer, &end, 5);
+    gtk_text_buffer_select_range(buffer, &end, &start);
+    assert(editor.selected_text() == "$$\n");
+
+    // A folded preview still stands for the whole equation.
+    editor.jump(0);
+    editor.refresh();
+    select_first_preview(editor);
+    assert(editor.selected_text() == formula);
+    gtk_text_buffer_delete_selection(buffer, true, true);
+    assert(editor.text() == "Intro\n\n\n\nAfter");
+    editor.undo(false);
+    assert(editor.text() == original);
+}
+
 static void check_typing_over_selection(Editor &editor) {
     const std::string document = "café before $x$ and `code`\n\n~~~cpp\nα + β\n~~~\nafter";
     auto check_text = [&](const std::string &expected) {
@@ -1095,6 +1137,7 @@ int main(int argc, char **argv) {
     render_frames(50);
     check_table_focus(editor);
     check_decoration_frames(editor);
+    check_live_preview_deletion(editor);
     check_typing_over_selection(editor);
     std::string long_item = "-";
     for (int i = 0; i < 10000; ++i)

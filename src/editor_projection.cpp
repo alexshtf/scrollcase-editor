@@ -204,8 +204,8 @@ void Editor::refresh() {
                 apply(named("conceal"), o.range);
             }
         }
-        previews.push_back(
-            {o.range, o.kind, below ? o.range.b : o.preview_offset, available, vis, key, o.description});
+        previews.push_back({o.range, o.kind, below ? o.range.b : o.preview_offset, available,
+                            !below, vis, key, o.description});
     }
     reconcile(previews);
     // Give both forms of a fence the same paragraph margins. The closing
@@ -439,6 +439,7 @@ void Editor::draw_rules(GtkSnapshot *snapshot) {
 struct AnchorInfo {
     std::string key;
     Range range;
+    bool replaces_source;
     GtkWidget *area;
     GtkTextMark *start = nullptr, *end = nullptr;
 };
@@ -454,6 +455,9 @@ void Editor::include_previews(GtkTextIter &a, GtkTextIter &b) const {
         if (!gtk_text_iter_in_range(&at, &first, &last))
             continue;
         auto info = static_cast<AnchorInfo *>(g_object_get_data(G_OBJECT(anchor), "preview"));
+        // The live preview below editable LaTeX contributes no text to a selection or deletion.
+        if (!info->replaces_source)
+            continue;
         GtkTextIter start, end;
         gtk_text_buffer_get_iter_at_mark(active_buffer(), &start, info->start);
         gtk_text_buffer_get_iter_at_mark(active_buffer(), &end, info->end);
@@ -533,6 +537,7 @@ void Editor::reconcile(std::vector<Preview> &previews) {
         if (at != desired.end() && at->second->key == info->key) {
             auto p = at->second;
             info->range = p->range;
+            info->replaces_source = p->replaces_source;
             if (geometry_changed)
                 size_preview(info->area, p->image, p->kind == Kind::DisplayMath, p->width, zoom);
             if (p->kind == Kind::InlineMath && p->image.depth > 0) {
@@ -587,7 +592,7 @@ void Editor::mount(const Preview &preview) {
     auto area = preview.image.texture ? gtk_picture_new() : gtk_drawing_area_new();
     if (preview.image.texture)
         gtk_picture_set_can_shrink(GTK_PICTURE(area), false);
-    auto info = new AnchorInfo{preview.key, preview.range, area};
+    auto info = new AnchorInfo{preview.key, preview.range, preview.replaces_source, area};
     g_object_set_data_full(
         G_OBJECT(anchor), "preview", info, +[](gpointer p) { delete static_cast<AnchorInfo *>(p); });
     GtkTextIter a;

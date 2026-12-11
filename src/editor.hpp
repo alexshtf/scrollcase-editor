@@ -102,6 +102,7 @@ class Editor {
         Kind kind;
         int offset;
         int width;
+        bool replaces_source;
         Visual image;
         std::string key;
         std::string description{};
