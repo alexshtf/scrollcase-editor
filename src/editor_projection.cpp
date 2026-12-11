@@ -751,7 +751,18 @@ void Editor::edit_cell(GtkWidget *area, Range range, double x, double y) {
                                  }),
                                  this);
         auto focus = gtk_event_controller_focus_new();
-        g_signal_connect_swapped(focus, "leave", G_CALLBACK(+[](Editor *e) { e->close_cell(); }), this);
+        g_signal_connect_swapped(focus, "leave", G_CALLBACK(+[](Editor *e) {
+            // GTK is still walking the old focus widget's parents during leave.
+            if (!e->cell_entry || e->pending_cell_close)
+                return;
+            e->pending_cell_close = g_idle_add(+[](gpointer data) -> gboolean {
+                auto editor = static_cast<Editor *>(data);
+                editor->pending_cell_close = 0;
+                if (!(gtk_widget_get_state_flags(editor->cell_entry) & GTK_STATE_FLAG_FOCUS_WITHIN))
+                    editor->close_cell();
+                return G_SOURCE_REMOVE;
+            }, e);
+        }), this);
         gtk_widget_add_controller(entry, focus);
         auto key = gtk_event_controller_key_new();
         g_signal_connect(key, "key-pressed",
@@ -772,6 +783,7 @@ void Editor::edit_cell(GtkWidget *area, Range range, double x, double y) {
     }
 }
 void Editor::close_cell() {
+    g_clear_handle_id(&pending_cell_close, g_source_remove);
     if (!cell_entry)
         return;
     auto entry = cell_entry;

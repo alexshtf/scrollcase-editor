@@ -412,6 +412,7 @@ void Editor::set_zoom(int percent) {
     queue(false);
 }
 Editor::~Editor() {
+    g_clear_handle_id(&pending_cell_close, g_source_remove);
     if (pending)
         g_source_remove(pending);
     if (pending_buttons)

@@ -418,6 +418,50 @@ static void type_text(Editor &editor, const char *text) {
     assert(committed);
 }
 
+static void check_table_focus(Editor &editor) {
+    editor.load("Intro\n\n| A | B |\n|---|---|\n| 1 | 2 |\n", ".");
+    editor.refresh();
+    render_frames(60);
+    auto edit = [&](bool right) {
+        GtkTextIter it;
+        gtk_text_buffer_get_iter_at_line(editor.active_buffer(), &it, 2);
+        auto anchor = gtk_text_iter_get_child_anchor(&it);
+        assert(anchor);
+        guint count;
+        g_autofree GtkWidget **widgets = gtk_text_child_anchor_get_widgets(anchor, &count);
+        assert(count == 1);
+        auto area = widgets[0];
+        g_autoptr(GListModel) controllers = gtk_widget_observe_controllers(area);
+        for (guint i = 0; i < g_list_model_get_n_items(controllers); ++i) {
+            g_autoptr(GObject) controller = G_OBJECT(g_list_model_get_item(controllers, i));
+            if (GTK_IS_GESTURE_CLICK(controller)) {
+                double x = gtk_widget_get_width(area) * (right ? .75 : .25);
+                g_signal_emit_by_name(controller, "pressed", 1, x, gtk_widget_get_height(area) - 5.);
+                break;
+            }
+        }
+        auto entry = gtk_widget_get_last_child(editor.pane);
+        assert(GTK_IS_ENTRY(entry));
+        assert(std::string(gtk_editable_get_text(GTK_EDITABLE(entry))) == (right ? "2" : "1"));
+        return entry;
+    };
+    // A pending close for the first cell must not remove its replacement.
+    edit(true);
+    assert(gtk_widget_grab_focus(editor.view));
+    auto entry = edit(false);
+    render_frames(60);
+    assert(gtk_widget_get_last_child(editor.pane) == entry);
+    gtk_editable_set_text(GTK_EDITABLE(entry), "7");
+    render_frames(60);
+    // Move focus directly to the prose, without pressing Enter in the cell.
+    assert(gtk_widget_grab_focus(editor.view));
+    render_frames(60);
+    assert(gtk_root_get_focus(gtk_widget_get_root(editor.pane)) == editor.view);
+    assert(!GTK_IS_ENTRY(gtk_widget_get_last_child(editor.pane)));
+    type_text(editor, "!");
+    assert(editor.text() == "!Intro\n\n| A | B |\n|---|---|\n| 7 | 2 |\n");
+}
+
 static void check_decoration_frames(Editor &editor) {
     const std::string article = "---\ntitle: Café\n---\n\n# Intro\n\nFirst paragraph.\n\n## Details\n\nTyping here";
     editor.load(article, ".");
@@ -1049,6 +1093,7 @@ int main(int argc, char **argv) {
     gtk_window_set_default_size(GTK_WINDOW(win), 800, 500);
     gtk_window_present(GTK_WINDOW(win));
     render_frames(50);
+    check_table_focus(editor);
     check_decoration_frames(editor);
     check_typing_over_selection(editor);
     std::string long_item = "-";

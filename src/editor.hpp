@@ -116,6 +116,7 @@ class Editor {
     void mount(const Preview &preview);
     void activate_object(Range, Kind);
     GtkWidget *cell_entry = nullptr;
+    guint pending_cell_close = 0;
     void close_cell();
     void edit_cell(GtkWidget *, Range, double, double);
     bool replacing = false;
