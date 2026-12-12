@@ -92,13 +92,13 @@ MathMacros MathMacros::parse(const std::string &text) {
 }
 
 std::optional<MathMacros::Expansion> MathMacros::expand(const std::string &source, int caret, Range body) const {
-    if (!body.contains(caret) || (caret < body.b && g_ascii_isalpha(source[caret])))
+    if (!body.contains_caret(caret) || (body.contains_byte(caret) && g_ascii_isalpha(source[caret])))
         return {};
     int name = caret;
-    while (name > body.a && g_ascii_isalpha(source[name - 1]))
+    while (name > body.start && g_ascii_isalpha(source[name - 1]))
         --name;
     int first_slash = name;
-    while (first_slash > body.a && source[first_slash - 1] == '\\')
+    while (first_slash > body.start && source[first_slash - 1] == '\\')
         --first_slash;
     if (name == caret || (name - first_slash) % 2 == 0)
         return {};

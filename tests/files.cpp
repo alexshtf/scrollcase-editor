@@ -179,11 +179,14 @@ static void check_reopen(GtkApplication *app, const fs::path &root) {
     auto window = gtk_application_get_active_window(app);
     assert(gtk_widget_activate_action(GTK_WIDGET(window), "win.source", nullptr));
     auto buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(gtk_window_get_focus(window)));
-    auto click_file = [&] {
-        auto row = descendant(GTK_WIDGET(window), [&](GtkWidget *w) {
+    auto current_row = [&] {
+        return descendant(GTK_WIDGET(window), [&](GtkWidget *w) {
             return gtk_widget_has_css_class(w, "current-file-button") &&
                    g_strcmp0(gtk_widget_get_tooltip_text(w), path.filename().c_str()) == 0;
         });
+    };
+    auto click_file = [&] {
+        auto row = current_row();
         assert(row);
         g_signal_emit_by_name(row, "clicked");
         settle();
@@ -195,8 +198,10 @@ static void check_reopen(GtkApplication *app, const fs::path &root) {
     gtk_text_buffer_insert_at_cursor(buffer, "edit ", -1);
     click_file();
     assert(!transient_for(window) && buffer_text(buffer) == "edit after\n");
+    g_autoptr(GtkWidget) row = GTK_WIDGET(g_object_ref(current_row()));
     assert(gtk_widget_activate_action(GTK_WIDGET(window), "win.save", nullptr));
     assert(read(path) == "edit after\r\n");
+    assert(current_row() == row);
 
     gtk_text_buffer_insert_at_cursor(buffer, "draft ", -1);
     auto draft = buffer_text(buffer);

@@ -1,3 +1,13 @@
+scrollcase-editor (0.2.20) unstable; urgency=medium
+
+  * Separate document, workspace and search operations from window layout.
+  * Make text coordinates, preview types and editor revisions explicit.
+  * Keep Write in sync when undo or redo precedes a pending refresh.
+  * Invalidate pending selections and clipboard reads on document reload.
+  * Fix a memory allocation mismatch during MicroTeX startup.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Sat, 12 Dec 2026 13:53:16 +0200
+
 scrollcase-editor (0.2.19) unstable; urgency=medium
 
   * Expose equation and table preview labels to screen readers.

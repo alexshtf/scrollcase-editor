@@ -1,17 +1,17 @@
 #include "editor.hpp"
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
 
 void Editor::color_code(const CodeBlock &code) {
     auto lang = language(code.id);
-    if (!lang || code.body.b <= code.body.a)
+    if (!lang || code.body.empty())
         return;
-    auto key = code.id + "\n" + contents.substr(code.body.a, code.body.b - code.body.a);
-    int base = std::lower_bound(offsets.begin(), offsets.end(), code.body.a) - offsets.begin();
+    auto key = code.id + "\n" + contents.substr(code.body.start, code.body.length());
+    auto base = positions.source({code.body.start});
+    auto token_byte = [&](int chars) { return positions.byte({base.value + chars}).value; };
     auto paint = [&](const std::vector<Token> &runs) {
         for (auto &t : runs)
-            apply(t.tag, {offsets[base + t.start], offsets[base + t.end]});
+            apply(t.tag, {token_byte(t.start), token_byte(t.end)});
     };
     if (auto found = tokens.find(key); found != tokens.end()) {
         paint(found->second);
@@ -20,10 +20,10 @@ void Editor::color_code(const CodeBlock &code) {
     if (tokens.size() > 256)
         tokens.clear();
     auto &runs = tokens[key];
-    auto tmp = gtk_source_buffer_new_with_language(lang);
+    g_autoptr(GtkSourceBuffer) tmp = gtk_source_buffer_new_with_language(lang);
     gtk_source_buffer_set_style_scheme(tmp, gtk_source_buffer_get_style_scheme(buffer));
     auto tb = GTK_TEXT_BUFFER(tmp);
-    gtk_text_buffer_set_text(tb, contents.data() + code.body.a, code.body.b - code.body.a);
+    gtk_text_buffer_set_text(tb, contents.data() + code.body.start, code.body.length());
     GtkTextIter a, z;
     gtk_text_buffer_get_bounds(tb, &a, &z);
     gtk_source_buffer_ensure_highlight(tmp, &a, &z);
@@ -31,65 +31,61 @@ void Editor::color_code(const CodeBlock &code) {
     while (!gtk_text_iter_is_end(&a)) {
         auto end = a;
         gtk_text_iter_forward_to_tag_toggle(&end, nullptr);
-        auto tags = gtk_text_iter_get_tags(&a);
+        g_autoptr(GSList) tags = gtk_text_iter_get_tags(&a);
         for (auto l = tags; l; l = l->next) {
             gboolean has = false;
             g_object_get(l->data, "foreground-set", &has, nullptr);
             if (!has)
                 continue;
-            GdkRGBA *rgba = nullptr;
+            g_autoptr(GdkRGBA) rgba = nullptr;
             g_object_get(l->data, "foreground-rgba", &rgba, nullptr);
             if (!rgba)
                 continue;
-            auto color = gdk_rgba_to_string(rgba);
+            g_autofree char *color = gdk_rgba_to_string(rgba);
             std::string key = "token-" + std::string(color);
             auto tag = named(key);
             if (!tag)
                 tag = gtk_text_buffer_create_tag(GTK_TEXT_BUFFER(buffer), key.c_str(), "foreground-rgba",
                                                  rgba, nullptr);
-            g_free(color);
-            gdk_rgba_free(rgba);
             runs.push_back({gtk_text_iter_get_offset(&a), gtk_text_iter_get_offset(&end), tag});
         }
-        g_slist_free(tags);
         a = end;
     }
-    g_object_unref(tmp);
     paint(runs);
 }
 
 void Editor::refresh() {
-    if (refreshing)
+    if (origin == Origin::Projection)
         return;
-    refreshing = true;
-    auto tb = GTK_TEXT_BUFFER(buffer);
-    bool edited = changed;
-    changed = false;
+    g_clear_handle_id(&refresh_idle, g_source_remove);
+    const bool edited = revisions.needs_parse();
     if (edited) {
         contents = text();
-        offsets.clear();
-        for (auto p = contents.c_str(); *p; p = g_utf8_next_char(p))
-            offsets.push_back(p - contents.c_str());
-        offsets.push_back(contents.size());
+        positions.index_text(contents);
         doc = parse_markdown(contents);
-        if (!source && projection_stale) {
-            synchronize_projection();
-            projection_stale = false;
-            GtkTextIter insert, bound;
-            gtk_text_buffer_get_iter_at_mark(history, &insert, gtk_text_buffer_get_insert(history));
-            gtk_text_buffer_get_iter_at_mark(history, &bound, gtk_text_buffer_get_selection_bound(history));
-            insert = from_source_offset(gtk_text_iter_get_offset(&insert));
-            bound = from_source_offset(gtk_text_iter_get_offset(&bound));
-            gtk_text_buffer_select_range(tb, &insert, &bound);
-        } else if (!source)
-            index_anchors();
+        revisions.parsed = revisions.document;
     }
-    if (source) {
-        refreshing = false;
-        if (edited && updated)
-            updated(true);
-        return;
-    }
+    if (!source)
+        refresh_projection(edited);
+    if (edited && text_changed)
+        text_changed(contents);
+}
+
+void Editor::refresh_projection(bool edited) {
+    ScopedOrigin projecting(origin, Origin::Projection);
+    auto tb = GTK_TEXT_BUFFER(buffer);
+    if (revisions.needs_projection()) {
+        // Undo and redo update the history buffer's text and selection together.
+        synchronize_projection();
+        GtkTextIter insert, bound;
+        gtk_text_buffer_get_iter_at_mark(history, &insert, gtk_text_buffer_get_insert(history));
+        gtk_text_buffer_get_iter_at_mark(history, &bound, gtk_text_buffer_get_selection_bound(history));
+        insert = from_source_offset(source_offset(insert));
+        bound = from_source_offset(source_offset(bound));
+        gtk_text_buffer_select_range(tb, &insert, &bound);
+    } else if (edited)
+        index_anchors();
+    const auto work = std::exchange(pending_presentation, Presentation::Caret);
     GtkTextIter cursor;
     gtk_text_buffer_get_iter_at_mark(tb, &cursor, gtk_text_buffer_get_insert(tb));
     // Keep the projection stable under a drag or a Shift+arrow selection.
@@ -97,22 +93,19 @@ void Editor::refresh() {
     byte_cursor = pos;
     std::vector<int> signature;
     for (int i = 0; i < int(doc.syntax.size()); ++i)
-        if (doc.syntax[i].owner.contains(pos))
+        if (doc.syntax[i].owner.contains_caret(pos))
             signature.push_back(i);
     for (int i = 0; i < int(doc.objects.size()); ++i)
-        if (doc.objects[i].range.contains(pos))
+        if (doc.objects[i].range.contains_caret(pos))
             signature.push_back(-i - 1);
     int old_code = active_code;
     active_code = -1;
     for (int i = 0; i < int(doc.code.size()); ++i)
-        if (doc.code[i].fenced && doc.code[i].range.contains(pos))
+        if (doc.code[i].fenced && doc.code[i].range.contains_caret(pos))
             active_code = i;
-    if (!edited && !force && !geometry_changed && old_code == active_code &&
-        signature == active_signature) {
-        refreshing = false;
+    if (!edited && work == Presentation::Caret && old_code == active_code && signature == active_signature)
         return;
-    }
-    bool reset = force || edited;
+    const bool reset = work == Presentation::Restyle || edited;
     active_signature = std::move(signature);
     bool modified = gtk_text_buffer_get_modified(tb);
     GtkTextIter first, last;
@@ -143,33 +136,34 @@ void Editor::refresh() {
             color_code(c);
     }
     for (auto &h : doc.syntax)
-        if (!h.owner.contains(pos))
+        if (!h.owner.contains_caret(pos))
             apply(named("conceal"), h.range);
     for (auto r : doc.block_spacing)
         apply(named("conceal"), r);
     std::vector<Preview> previews;
     std::unordered_map<std::string, Visual> used;
     int monitor_scale = gtk_widget_get_scale_factor(view);
-    for (auto &o : doc.objects) {
-        bool editing = o.range.contains(pos);
-        bool math = o.kind == Kind::DisplayMath || o.kind == Kind::InlineMath;
-        if (editing && math) {
-            apply(named(o.kind == Kind::DisplayMath ? "formula-source" : "inline-formula-source"), o.range);
-        }
-        bool below = editing && o.kind == Kind::DisplayMath;
+    const RenderSettings settings{folder, workspace, prose_family, monitor_scale * zoom / 100., dark};
+    for (const auto &o : doc.objects) {
+        bool editing = o.range.contains_caret(pos);
+        auto display = o.as<DisplayMath>();
+        auto image = o.as<Image>();
+        if (editing && (display || o.as<InlineMath>()))
+            apply(named(display ? "formula-source" : "inline-formula-source"), o.range);
+        bool below = editing && display;
         int available = std::max(1, column - (o.quoted ? 14 : 0));
         // Tables rewrap and equation numbers align to the column. Other objects
         // have an intrinsic size and can keep their surface across allocations.
-        bool reflow = o.kind == Kind::Table || o.kind == Kind::Rule ||
-                      (o.kind == Kind::DisplayMath && o.value.find("\\tag") != std::string::npos);
+        bool reflow = o.as<Table>() || o.as<Rule>() ||
+                      (display && display->tex.find("\\tag") != std::string::npos);
         int render_width = reflow ? std::max(1, available * 100 / zoom) : 780;
-        std::string key = std::to_string(int(o.kind)) + "/" + std::to_string(render_width) + "/" +
+        std::string key = std::to_string(o.content.index()) + "/" + std::to_string(render_width) + "/" +
                           std::to_string(zoom) + "/" + prose_family + " " +
-                          contents.substr(o.range.a, o.range.b - o.range.a);
+                          contents.substr(o.range.start, o.range.length());
         key += (dark ? "/dark/" : "/light/") + std::to_string(monitor_scale);
         // A reference definition can change the destination without touching the image markup.
-        if (o.kind == Kind::Picture)
-            key += '\0' + folder + '\0' + workspace + '\0' + o.value;
+        if (image)
+            key += '\0' + folder + '\0' + workspace + '\0' + image->destination;
         if (editing && !below) {
             if (auto cached = pictures.find(key); cached != pictures.end())
                 used.emplace(key, cached->second);
@@ -177,38 +171,27 @@ void Editor::refresh() {
         }
         auto existing = used.find(key);
         auto cached = pictures.find(key);
-        auto drawable = o;
-        const std::string *base = &folder;
-        if (o.kind == Kind::Picture && !workspace.empty() && !o.value.empty() && o.value[0] == '/') {
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(o.value, ec)) {
-                drawable.value = std::filesystem::path(o.value).relative_path().string();
-                base = &workspace;
-            }
-        }
         auto vis = existing != used.end()     ? existing->second
                    : cached != pictures.end() ? cached->second
-                                              : paint_object(drawable, *base, render_width, dark,
-                                                             prose_family, monitor_scale * zoom / 100.);
+                                              : paint_object(o.content, render_width, settings);
         if (cached == pictures.end() && existing == used.end())
             vis.depth = std::lround(vis.depth * zoom / 100.);
         used.emplace(key, vis);
         if (!vis.surface && !vis.texture)
             continue;
         if (!below) {
-            if (o.display_lines.b > o.display_lines.a) {
+            if (display && display->lines) {
                 // Keep the closing line's newline with the drawing. The opening
                 // line, TeX and quoting syntax collapse to zero-height lines.
-                apply(named("conceal"), {o.display_lines.a, o.preview_offset});
-                apply(named("conceal"), {o.preview_offset, o.display_lines.b});
+                apply(named("conceal"), {display->lines->start, o.preview_offset});
+                apply(named("conceal"), {o.preview_offset, display->lines->end});
             } else {
                 apply(named("conceal"), o.range);
             }
         }
-        previews.push_back({o.range, o.kind, below ? o.range.b : o.preview_offset, available,
-                            !below, vis, key, o.description});
+        previews.push_back({o, below ? o.range.end : o.preview_offset, available, !below, vis, std::move(key)});
     }
-    reconcile(previews);
+    reconcile(previews, work != Presentation::Caret);
     // Give both forms of a fence the same paragraph margins. The closing
     // fence and an optional separator may each be a zero-height paragraph.
     auto margin = named("fence-margin");
@@ -221,8 +204,8 @@ void Editor::refresh() {
     for (const auto &code : doc.code) {
         if (!code.fenced)
             continue;
-        space_above(iter(code.range.contains(pos) ? code.range.a : code.body.a));
-        auto next = iter(code.range.b);
+        space_above(iter(code.range.contains_caret(pos) ? code.range.start : code.body.start));
+        auto next = iter(code.range.end);
         if (gtk_text_iter_forward_visible_line(&next))
             space_above(next);
     }
@@ -230,13 +213,8 @@ void Editor::refresh() {
     if (reset || old_code != active_code)
         update_decorations();
     queue_copy_buttons();
-    geometry_changed = false;
     gtk_text_buffer_set_modified(tb, modified);
-    force = false;
-    refreshing = false;
     gtk_widget_queue_draw(view);
-    if (updated)
-        updated(edited);
 }
 void Editor::queue_copy_buttons() {
     if (source || pending_buttons || (doc.code.empty() && copy_buttons.empty()))
@@ -266,9 +244,9 @@ void Editor::update_copy_buttons() {
         gtk_text_iter_forward_to_line_end(&bottom);
     int first = byte(top), last = byte(bottom);
     auto block = std::lower_bound(doc.code.begin(), doc.code.end(), first,
-                                  [](const CodeBlock &c, int p) { return c.range.b < p; });
+                                  [](const CodeBlock &c, int p) { return c.range.end < p; });
     auto unused = copy_buttons;
-    for (; block != doc.code.end() && block->range.a <= last; ++block) {
+    for (; block != doc.code.end() && block->range.start <= last; ++block) {
         if (!block->literal)
             continue;
         size_t index = block - doc.code.begin();
@@ -323,11 +301,10 @@ void Editor::copy_code(GtkWidget *button) {
     // A keystroke can precede the idle reparse. Follow the panel's mark to its current block.
     GtkTextIter at;
     gtk_text_buffer_get_iter_at_mark(GTK_TEXT_BUFFER(buffer), &at, decorations[found->first].start);
-    int offset = source_offset(at);
-    if (changed)
-        refresh();
+    auto offset = source_offset(at);
+    ensure_current();
     for (const auto &code : doc.code)
-        if (code.literal && code.range.contains(offsets.at(offset))) {
+        if (code.literal && code.range.contains_caret(positions.byte(offset).value)) {
             gdk_clipboard_set_text(gtk_widget_get_clipboard(view), code.literal->c_str());
             return;
         }
@@ -362,12 +339,12 @@ void Editor::update_decorations() {
             decorations.emplace_back();
         auto &d = decorations[count++];
         d.style = style;
-        d.draw_when_empty = range.a == range.b; // An empty fenced block still has a panel.
-        track_mark(d.start, iter(range.a), false);
-        track_mark(d.end, iter(range.b), true);
+        d.draw_when_empty = range.empty(); // An empty fenced block still has a panel.
+        track_mark(d.start, iter(range.start), false);
+        track_mark(d.end, iter(range.end), true);
     };
     for (const auto &code : doc.code) {
-        Range painted = code.fenced && !code.range.contains(byte_cursor) ? code.body : code.range;
+        Range painted = code.fenced && !code.range.contains_caret(byte_cursor) ? code.body : code.range;
         track(painted, code.fenced ? Decoration::FencedPanel : Decoration::Panel);
     }
     for (const auto &span : doc.spans) {
@@ -380,7 +357,7 @@ void Editor::update_decorations() {
 }
 
 void Editor::draw_rules(GtkSnapshot *snapshot) {
-    if (source || refreshing || decorations.empty())
+    if (source || origin == Origin::Projection || decorations.empty())
         return;
     auto tv = GTK_TEXT_VIEW(view);
     GdkRectangle clip;
@@ -469,8 +446,7 @@ void Editor::include_previews(GtkTextIter &a, GtkTextIter &b) const {
     }
 }
 Range Editor::selection_range() {
-    if (changed)
-        refresh();
+    ensure_current();
     GtkTextIter a, b;
     gtk_text_buffer_get_selection_bounds(active_buffer(), &a, &b);
     include_previews(a, b);
@@ -491,9 +467,8 @@ static void size_preview(GtkWidget *area, const Visual &image, bool display, int
         graphene_rect_t bounds;
         graphene_rect_init(&bounds, 0, 0, w, h);
         gtk_snapshot_append_texture(snapshot, image.texture.get(), &bounds);
-        auto paintable = gtk_snapshot_free_to_paintable(snapshot, &bounds.size);
+        g_autoptr(GdkPaintable) paintable = gtk_snapshot_free_to_paintable(snapshot, &bounds.size);
         gtk_picture_set_paintable(GTK_PICTURE(area), paintable);
-        g_object_unref(paintable);
         return;
     }
     gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(area),
@@ -515,13 +490,13 @@ void Editor::index_anchors() {
     }
     std::sort(ordered.begin(), ordered.end());
     anchors.clear();
-    anchor_bytes.clear();
+    positions.clear_anchors();
     for (auto [position, anchor] : ordered) {
-        anchor_bytes.push_back(offsets.at(position - anchors.size()));
+        positions.append_anchor({position});
         anchors.push_back(anchor);
     }
 }
-void Editor::reconcile(std::vector<Preview> &previews) {
+void Editor::reconcile(std::vector<Preview> &previews, bool resize) {
     std::map<int, Preview *> desired;
     for (auto &p : previews)
         desired[p.offset] = &p;
@@ -529,7 +504,7 @@ void Editor::reconcile(std::vector<Preview> &previews) {
     bool removed = false;
     for (size_t i = 0; i < anchors.size(); ++i) {
         auto anchor = anchors[i];
-        auto at = desired.find(anchor_bytes[i]);
+        auto at = desired.find(positions.anchor_byte(i).value);
         auto info = static_cast<AnchorInfo *>(g_object_get_data(G_OBJECT(anchor), "preview"));
         GtkTextIter a;
         gtk_text_buffer_get_iter_at_child_anchor(tb, &a, anchor);
@@ -537,11 +512,11 @@ void Editor::reconcile(std::vector<Preview> &previews) {
         gtk_text_iter_forward_char(&b);
         if (at != desired.end() && at->second->key == info->key) {
             auto p = at->second;
-            info->range = p->range;
+            info->range = p->object.range;
             info->replaces_source = p->replaces_source;
-            if (geometry_changed)
-                size_preview(info->area, p->image, p->kind == Kind::DisplayMath, p->width, zoom);
-            if (p->kind == Kind::InlineMath && p->image.depth > 0) {
+            if (resize)
+                size_preview(info->area, p->image, p->object.as<DisplayMath>(), p->width, zoom);
+            if (p->object.as<InlineMath>() && p->image.depth > 0) {
                 auto tag = named("math-depth-" + std::to_string(p->image.depth));
                 if (tag)
                     gtk_text_buffer_apply_tag(tb, tag, &a, &b);
@@ -563,11 +538,8 @@ void Editor::reconcile(std::vector<Preview> &previews) {
     // Insertions at either edge belong outside the preview's Markdown.
     for (auto anchor : anchors) {
         auto info = static_cast<AnchorInfo *>(g_object_get_data(G_OBJECT(anchor), "preview"));
-        auto start = iter(info->range.a), end = iter(info->range.b);
-        while (gtk_text_iter_get_child_anchor(&start))
-            gtk_text_iter_forward_char(&start);
-        track_mark(info->start, start, false);
-        track_mark(info->end, end, true);
+        track_mark(info->start, iter(info->range.start, TextIndex::Side::AfterAnchors), false);
+        track_mark(info->end, iter(info->range.end), true);
     }
 }
 void Editor::clear_anchors() {
@@ -583,7 +555,7 @@ void Editor::clear_anchors() {
         release_anchor(tb, anchor);
     }
     anchors.clear();
-    anchor_bytes.clear();
+    positions.clear_anchors();
 }
 void Editor::mount(const Preview &preview) {
     auto tb = GTK_TEXT_BUFFER(buffer);
@@ -596,7 +568,8 @@ void Editor::mount(const Preview &preview) {
                                                                GTK_ACCESSIBLE_ROLE_IMG, nullptr));
     if (preview.image.texture)
         gtk_picture_set_can_shrink(GTK_PICTURE(area), false);
-    auto info = new AnchorInfo{preview.key, preview.range, preview.replaces_source, area};
+    const auto &object = preview.object;
+    auto info = new AnchorInfo{preview.key, object.range, preview.replaces_source, area};
     g_object_set_data_full(
         G_OBJECT(anchor), "preview", info, +[](gpointer p) { delete static_cast<AnchorInfo *>(p); });
     GtkTextIter a;
@@ -604,7 +577,7 @@ void Editor::mount(const Preview &preview) {
     auto b = a;
     gtk_text_iter_forward_char(&b);
     gtk_text_buffer_remove_all_tags(tb, &a, &b);
-    if (preview.kind == Kind::InlineMath && preview.image.depth > 0) {
+    if (object.as<InlineMath>() && preview.image.depth > 0) {
         auto name = "math-depth-" + std::to_string(preview.image.depth);
         auto tag = named(name);
         if (!tag)
@@ -612,7 +585,7 @@ void Editor::mount(const Preview &preview) {
                                              nullptr);
         gtk_text_buffer_apply_tag(tb, tag, &a, &b);
     }
-    size_preview(area, preview.image, preview.kind == Kind::DisplayMath, preview.width, zoom);
+    size_preview(area, preview.image, object.as<DisplayMath>(), preview.width, zoom);
     struct Drawing {
         Visual image;
         double scale;
@@ -630,13 +603,12 @@ void Editor::mount(const Preview &preview) {
                 cairo_paint(cr);
             },
             new Drawing{preview.image, zoom / 100.}, +[](gpointer p) { delete static_cast<Drawing *>(p); });
-    gtk_accessible_update_property(
-        GTK_ACCESSIBLE(area), GTK_ACCESSIBLE_PROPERTY_LABEL,
-        preview.description.empty()
-            ? contents.substr(preview.range.a, preview.range.b - preview.range.a).c_str()
-            : preview.description.c_str(),
-        -1);
-    if (preview.kind == Kind::Table) {
+    auto image = object.as<Image>();
+    auto description = image && !image->description.empty()
+                           ? image->description
+                           : contents.substr(object.range.start, object.range.length());
+    gtk_accessible_update_property(GTK_ACCESSIBLE(area), GTK_ACCESSIBLE_PROPERTY_LABEL, description.c_str(), -1);
+    if (object.as<Table>()) {
         auto rows = new std::vector<int>(preview.image.row_heights);
         for (auto &height : *rows)
             height = std::lround(height * zoom / 100.);
@@ -649,18 +621,17 @@ void Editor::mount(const Preview &preview) {
     struct Hit {
         Editor *editor;
         AnchorInfo *info;
-        Kind kind;
-        GtkWidget *area;
+        bool table;
     };
-    auto hit = new Hit{this, info, preview.kind, area};
+    auto hit = new Hit{this, info, object.as<Table>() != nullptr};
     g_signal_connect_data(
         gesture, "pressed", G_CALLBACK(+[](GtkGestureClick *g, int, double x, double y, gpointer p) {
             auto h = *static_cast<Hit *>(p);
             gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
-            if (h.kind == Kind::Table)
-                h.editor->edit_cell(h.area, h.info->range, x, y);
+            if (h.table)
+                h.editor->edit_cell(h.info->area, h.info->range, x, y);
             else
-                h.editor->activate_object(h.info->range, h.kind);
+                h.editor->activate_object(h.info->range);
         }),
         hit, +[](gpointer p, GClosure *) { delete static_cast<Hit *>(p); }, G_CONNECT_DEFAULT);
     gtk_widget_add_controller(area, GTK_EVENT_CONTROLLER(gesture));
@@ -671,35 +642,38 @@ void Editor::edit_cell(GtkWidget *area, Range range, double x, double y) {
     if (!heights || heights->empty())
         return;
     for (auto &o : doc.objects) {
-        if (o.kind != Kind::Table || o.range.a != range.a || o.cell_ranges.empty())
+        auto table = o.as<Table>();
+        if (!table || o.range.start != range.start || table->rows.size() != heights->size())
             continue;
         int row = 0;
         while (row + 1 < int(heights->size()) && y >= (*heights)[row]) {
             y -= (*heights)[row];
             ++row;
         }
-        auto &cells = o.cell_ranges[row];
+        const auto &cells = table->rows[row].cells;
         if (cells.empty())
             return;
         int col = std::clamp(int(x * cells.size() / std::max(1, gtk_widget_get_width(area))), 0,
                              int(cells.size()) - 1);
-        auto cell = cells[col];
+        Range cell;
         std::string lead, tail;
-        if (cell.a < 0) {
-            int end = o.row_ends.at(row);
-            while (end > range.a && (contents[end - 1] == ' ' || contents[end - 1] == '\t'))
+        if (cells[col].source) {
+            cell = *cells[col].source;
+        } else {
+            int end = table->rows[row].end;
+            while (end > range.start && (contents[end - 1] == ' ' || contents[end - 1] == '\t'))
                 --end;
             unsigned slashes = 0;
-            for (int i = end - 2; i >= range.a && contents[i] == '\\'; --i)
+            for (int i = end - 2; i >= range.start && contents[i] == '\\'; --i)
                 ++slashes;
-            lead = end > range.a && contents[end - 1] == '|' && slashes % 2 == 0 ? " " : " | ";
-            for (int i = col - 1; i >= 0 && cells[i].a < 0; --i)
+            lead = end > range.start && contents[end - 1] == '|' && slashes % 2 == 0 ? " " : " | ";
+            for (int i = col - 1; i >= 0 && !cells[i].source; --i)
                 lead += " | ";
             cell = {end, end};
             tail = " |";
         }
-        if (cell.a < range.a || cell.b > range.b) {
-            jump(range.a);
+        if (cell.start < range.start || cell.end > range.end) {
+            jump(range.start);
             return;
         }
         close_cell();
@@ -720,7 +694,7 @@ void Editor::edit_cell(GtkWidget *area, Range range, double x, double y) {
         gtk_widget_set_margin_top(entry, std::max(0, int(where.y)));
         gtk_widget_set_size_request(entry, cell_width, (*heights)[row]);
         gtk_overlay_add_overlay(GTK_OVERLAY(pane), entry);
-        gtk_editable_set_text(GTK_EDITABLE(entry), contents.substr(cell.a, cell.b - cell.a).c_str());
+        gtk_editable_set_text(GTK_EDITABLE(entry), contents.substr(cell.start, cell.length()).c_str());
         struct Edit {
             Editor *editor;
             Range cell;
@@ -739,15 +713,14 @@ void Editor::edit_cell(GtkWidget *area, Range range, double x, double y) {
                     escaped += c;
                     slashes = c == '\\' ? slashes + 1 : 0;
                 }
-                if (e->changed)
-                    e->refresh();
+                e->ensure_current();
                 auto tb = GTK_TEXT_BUFFER(e->buffer);
                 GtkTextIter cursor;
                 gtk_text_buffer_get_iter_at_mark(tb, &cursor, gtk_text_buffer_get_insert(tb));
                 auto mark = gtk_text_buffer_create_mark(tb, nullptr, &cursor, false);
                 auto replacement = edit->lead + escaped + edit->tail;
                 e->replace(edit->cell, replacement);
-                edit->cell.b = edit->cell.a + replacement.size();
+                edit->cell.end = edit->cell.start + replacement.size();
                 gtk_text_buffer_get_iter_at_mark(tb, &cursor, mark);
                 gtk_text_buffer_place_cursor(tb, &cursor);
                 gtk_text_buffer_delete_mark(tb, mark);
@@ -799,18 +772,20 @@ void Editor::close_cell() {
     cell_entry = nullptr;
     gtk_overlay_remove_overlay(GTK_OVERLAY(pane), entry);
 }
-void Editor::activate_object(Range range, Kind kind) {
-    if (changed)
-        refresh();
-    if (kind == Kind::Task) {
-        int mark = range.b - 2;
-        replace({mark, mark + 1}, contents[mark] == ' ' ? "x" : " ");
-        return;
-    }
-    for (const auto &o : doc.objects)
-        if (o.kind == kind && o.range.a == range.a && o.math_body.a >= 0) {
-            jump(o.math_body.a);
+void Editor::activate_object(Range range) {
+    ensure_current();
+    for (const auto &o : doc.objects) {
+        if (o.range.start != range.start || o.range.end != range.end)
+            continue;
+        if (auto task = o.as<Task>()) {
+            int mark = o.range.end - 2;
+            replace({mark, mark + 1}, task->checked ? " " : "x");
             return;
         }
-    jump(range.a);
+        if (auto math = o.as<InlineMath>())
+            return jump(math->body.start);
+        if (auto math = o.as<DisplayMath>())
+            return jump(math->body.start);
+    }
+    jump(range.start);
 }

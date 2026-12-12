@@ -11,5 +11,10 @@ struct Visual {
     std::shared_ptr<GdkTexture> texture;
 };
 void init_math(const std::string &resources);
-Visual paint_object(const Object &, const std::string &folder, int width, bool dark,
-                    const std::string &family = "Noto Serif", double pixel_density = 1.0);
+struct RenderSettings {
+    std::string folder, workspace;
+    std::string family = "Noto Serif";
+    double pixel_density = 1;
+    bool dark = false;
+};
+Visual paint_object(const Object::Content &content, int width, const RenderSettings &settings = {});

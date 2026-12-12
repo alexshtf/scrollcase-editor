@@ -10,7 +10,7 @@ For a new release, set the version in [the Debian changelog](../debian/changelog
 
 | Target | Coverage | Display |
 | --- | --- | --- |
-| `make check` | Markdown parsing, file formats and macro rules | Headless |
+| `make check` | Markdown parsing, text coordinates, file formats, document sessions and macro rules | Headless |
 | `make check-ui` | `check` plus in-process GTK editing and file operations | Your graphical session |
 | `make check-e2e` | Catch2 scenarios driving the separate Scrollcase executable | Private Xvfb |
 | `make check-all` | All three suites in sequence | Private Xvfb for the graphical tests |

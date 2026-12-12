@@ -6,14 +6,11 @@ std::optional<LocalLink> local_link(const std::string &url) {
     auto hash = url.find('#');
     auto raw = url.substr(0, std::min(hash, url.find('?')));
     auto fragment = hash == url.npos ? std::string() : url.substr(hash + 1);
-    char *path = g_uri_unescape_string(raw.c_str(), nullptr);
-    char *anchor = g_uri_unescape_string(fragment.c_str(), nullptr);
-    std::optional<LocalLink> result;
-    if (path && anchor)
-        result = LocalLink{path, anchor};
-    g_free(path);
-    g_free(anchor);
-    return result;
+    g_autofree char *path = g_uri_unescape_string(raw.c_str(), nullptr);
+    g_autofree char *anchor = g_uri_unescape_string(fragment.c_str(), nullptr);
+    if (!path || !anchor)
+        return std::nullopt;
+    return LocalLink{path, anchor};
 }
 
 int heading_offset(const std::vector<Heading> &headings, const std::string &fragment) {

@@ -220,7 +220,19 @@ Limit commands, environments, named colors and column types to one preview.
  }
 --- a/src/latex.cpp
 +++ b/src/latex.cpp
-@@ -134,4 +134,5 @@
+@@ -53,10 +53,7 @@
+   // to potential paths.
+   char* home = getenv("HOME");
+   if (home != NULL && strcmp(home, "") != 0) {
+-    char* userdata_fallback;
+-    asprintf(&userdata_fallback, "%s/.local/share/clatexmath/", home);
+-    paths.push(string(userdata_fallback));
+-    delete userdata_fallback;
++    paths.push(string(home) + "/.local/share/clatexmath/");
+   }
+   paths.push("/usr/share/clatexmath/");
+   paths.push("/usr/local/share/clatexmath/");
+@@ -134,4 +131,5 @@
 
  TeXRender* LaTeX::parse(const wstring& latex, int width, float textSize, float lineSpace, color fg) {
 +  DefinitionScope definitions;

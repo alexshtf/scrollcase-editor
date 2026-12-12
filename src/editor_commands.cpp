@@ -15,7 +15,7 @@ std::string Editor::math_macro_shortcut_label() const {
 bool Editor::expand_math_macro() {
     if (gtk_text_buffer_get_has_selection(active_buffer()))
         return false;
-    int caret = selection_range().a;
+    int caret = selection_range().start;
     for (auto body : doc.math_input) {
         if (auto expansion = math_macros.expand(contents, caret, body)) {
             replace(expansion->trigger, expansion->text, expansion->cursor);
@@ -30,17 +30,14 @@ void Editor::undo(bool redo) {
         return;
     empty_fence_prefix.reset();
     close_cell();
-    if (!source && changed)
-        refresh();
+    if (!source)
+        ensure_current();
     if (redo)
         gtk_text_buffer_redo(history);
     else
         gtk_text_buffer_undo(history);
     if (source)
         return;
-    projection_stale = true;
-    changed = true;
-    refresh();
     // Measure the restored caret in the folded layout. An on-screen undo
     // leaves the viewport alone, including the line's position on screen.
     auto tv = GTK_TEXT_VIEW(view);
@@ -54,19 +51,18 @@ void Editor::undo(bool redo) {
         gtk_text_view_scroll_to_mark(tv, gtk_text_buffer_get_insert(tb), .1, false, 0, 0);
 }
 bool Editor::find(GtkSourceSearchContext *source_search, bool forward) {
-    if (changed)
-        refresh();
+    ensure_current();
     auto tb = active_buffer();
-    GtkTextIter a, b, origin, start, end;
+    GtkTextIter a, b, start, end;
     gtk_text_buffer_get_selection_bounds(tb, &a, &b);
     include_previews(a, b);
-    gtk_text_buffer_get_iter_at_offset(history, &origin, source_offset(forward ? b : a));
-    bool found = forward ? gtk_source_search_context_forward(source_search, &origin, &start, &end, nullptr)
-                         : gtk_source_search_context_backward(source_search, &origin, &start, &end, nullptr);
+    auto from = history_iter(source_offset(forward ? b : a));
+    bool found = forward ? gtk_source_search_context_forward(source_search, &from, &start, &end, nullptr)
+                         : gtk_source_search_context_backward(source_search, &from, &start, &end, nullptr);
     if (!found)
         return false;
     if (!source) {
-        int first = gtk_text_iter_get_offset(&start), last = gtk_text_iter_get_offset(&end);
+        auto first = source_offset(start), last = source_offset(end);
         // Reveal the match before selecting it. An ordinary drag keeps the previous
         // projection stable, and revealing a formula can move its child anchor.
         a = from_source_offset(first);
@@ -83,14 +79,14 @@ bool Editor::find(GtkSourceSearchContext *source_search, bool forward) {
 
 std::string Editor::selected_text() {
     auto range = selection_range();
-    return contents.substr(range.a, range.b - range.a);
+    return contents.substr(range.start, range.length());
 }
 
 void Editor::copy(bool cut) {
     auto range = selection_range();
-    if (range.a == range.b)
+    if (range.empty())
         return;
-    auto raw = contents.substr(range.a, range.b - range.a);
+    auto raw = contents.substr(range.start, range.length());
     gdk_clipboard_set_text(gtk_widget_get_clipboard(active_view()), raw.c_str());
     if (cut)
         replace(range, "");
@@ -99,7 +95,7 @@ Editor::SelectionBookmark Editor::bookmark_selection() {
     auto target = selection_range();
     struct Request {
         Editor *editor;
-        std::weak_ptr<int> session;
+        std::weak_ptr<AsyncScope> session;
         GtkTextBuffer *buffer;
         GtkTextMark *start, *end;
         ~Request() {
@@ -109,19 +105,17 @@ Editor::SelectionBookmark Editor::bookmark_selection() {
         }
     };
     auto bookmark = [&](int byte, bool left) {
-        GtkTextIter at;
-        auto offset = std::lower_bound(offsets.begin(), offsets.end(), byte) - offsets.begin();
-        gtk_text_buffer_get_iter_at_offset(history, &at, offset);
+        auto at = history_iter(positions.source({byte}));
         return gtk_text_buffer_create_mark(history, nullptr, &at, left);
     };
-    std::shared_ptr<Request> request(new Request{this, document_session, GTK_TEXT_BUFFER(g_object_ref(history)),
-                                                 bookmark(target.a, false), bookmark(target.b, target.a != target.b)});
+    std::shared_ptr<Request> request(new Request{
+        this, document_session, GTK_TEXT_BUFFER(g_object_ref(history)),
+        bookmark(target.start, false), bookmark(target.end, !target.empty())});
     return [request]() -> std::optional<Range> {
         if (request->session.expired())
             return std::nullopt;
         auto e = request->editor;
-        if (e->changed)
-            e->refresh();
+        e->ensure_current();
         auto position = [&](GtkTextMark *mark) {
             GtkTextIter at;
             gtk_text_buffer_get_iter_at_mark(request->buffer, &at, mark);
@@ -134,38 +128,31 @@ Editor::SelectionBookmark Editor::bookmark_selection() {
 
 void Editor::paste() {
     auto clipboard = gtk_widget_get_clipboard(active_view());
-    auto formats = gdk_content_formats_union_deserialize_gtypes(
+    g_autoptr(GdkContentFormats) formats = gdk_content_formats_union_deserialize_gtypes(
         gdk_content_formats_ref(gdk_clipboard_get_formats(clipboard)));
     bool image = gdk_content_formats_contain_gtype(formats, GDK_TYPE_TEXTURE);
-    gdk_content_formats_unref(formats);
     if (image && gtk_widget_activate_action(active_view(), "win.paste-asset-image", nullptr))
         return;
 
-    struct Paste {
-        Editor *editor;
-        SelectionBookmark selection;
+    auto paste_text = [this, selection = bookmark_selection()](GObject *object, GAsyncResult *result) {
+        g_autofree char *text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(object), result, nullptr);
+        auto target = selection();
+        if (!text || !*text || !target)
+            return;
+        std::string normalized;
+        for (auto p = text; *p; ++p) {
+            if (*p == '\r') {
+                normalized += '\n';
+                if (p[1] == '\n')
+                    ++p;
+            } else
+                normalized += *p;
+        }
+        replace(*target, normalized);
+        gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(active_view()),
+                                           gtk_text_buffer_get_insert(active_buffer()));
     };
-    gdk_clipboard_read_text_async(clipboard, nullptr,
-        +[](GObject *object, GAsyncResult *result, gpointer data) {
-            std::unique_ptr<Paste> request(static_cast<Paste *>(data));
-            auto text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(object), result, nullptr);
-            if (auto target = request->selection(); text && *text && target) {
-                auto e = request->editor;
-                std::string normalized;
-                for (auto p = text; *p; ++p) {
-                    if (*p == '\r') {
-                        normalized += '\n';
-                        if (p[1] == '\n')
-                            ++p;
-                    } else
-                        normalized += *p;
-                }
-                e->replace(*target, normalized);
-                gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(e->active_view()),
-                                                   gtk_text_buffer_get_insert(e->active_buffer()));
-            }
-            g_free(text);
-        }, new Paste{this, bookmark_selection()});
+    document_session->run(gdk_clipboard_read_text_async, std::move(paste_text), clipboard);
 }
 static size_t longest_backticks(const std::string &text) {
     size_t longest = 0, run = 0;
@@ -178,11 +165,11 @@ static size_t longest_backticks(const std::string &text) {
 
 Range Editor::line_range() {
     auto selection = selection_range();
-    int a = selection.a;
+    int a = selection.start;
     while (a > 0 && contents[a - 1] != '\n')
         --a;
-    int b = selection.b;
-    if (b > selection.a && contents[b - 1] == '\n')
+    int b = selection.end;
+    if (b > selection.start && contents[b - 1] == '\n')
         --b;
     else
         while (b < int(contents.size()) && contents[b] != '\n')
@@ -191,9 +178,8 @@ Range Editor::line_range() {
 }
 
 void Editor::select_bytes(Range range) {
-    if (changed)
-        refresh();
-    auto a = iter(range.a), b = iter(range.b);
+    ensure_current();
+    auto a = iter(range.start), b = iter(range.end);
     gtk_text_buffer_select_range(active_buffer(), &b, &a);
     gtk_widget_grab_focus(active_view());
     gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(active_view()), gtk_text_buffer_get_insert(active_buffer()));
@@ -201,26 +187,29 @@ void Editor::select_bytes(Range range) {
 
 bool Editor::select_block_contents() {
     auto selection = selection_range();
-    auto inside = [&](Range block) { return block.contains(selection.a) && block.contains(selection.b); };
+    auto inside = [&](Range block) {
+        return block.contains_caret(selection.start) && block.contains_caret(selection.end);
+    };
     for (const auto &code : doc.code)
         if (code.literal && inside(code.range)) {
             select_bytes(code.body);
             // Adjacent fences have no body line. Defer creating it until the user types.
-            if (code.fenced && code.literal->empty() && code.body.a < code.range.b) {
-                auto marker = contents.find_first_not_of(" \t>", code.body.a);
-                empty_fence_prefix = contents.substr(code.body.a, marker - code.body.a);
+            if (code.fenced && code.literal->empty() && code.body.start < code.range.end) {
+                auto marker = contents.find_first_not_of(" \t>", code.body.start);
+                empty_fence_prefix = contents.substr(code.body.start, marker - code.body.start);
             }
             return true;
         }
     for (const auto &object : doc.objects)
-        if (object.kind == Kind::DisplayMath && inside(object.range)) {
-            if (!source && !object.range.contains(byte_cursor)) {
+        if (auto display = object.as<DisplayMath>(); display && inside(object.range)) {
+            auto body = display->body;
+            if (!source && !object.range.contains_caret(byte_cursor)) {
                 // Reveal the LaTeX before a selection freezes the current projection.
-                auto at = iter(object.math_body.a);
+                auto at = iter(body.start);
                 gtk_text_buffer_place_cursor(active_buffer(), &at);
                 refresh();
             }
-            select_bytes(object.math_body);
+            select_bytes(body);
             return true;
         }
     return false;
@@ -228,65 +217,64 @@ bool Editor::select_block_contents() {
 
 void Editor::select_lines() {
     auto lines = line_range();
-    if (lines.b < int(contents.size()))
-        ++lines.b;
+    if (lines.end < int(contents.size()))
+        ++lines.end;
     select_bytes(lines);
 }
 
 void Editor::duplicate() {
     auto selection = selection_range();
-    if (selection.a != selection.b) {
-        auto copy = contents.substr(selection.a, selection.b - selection.a);
-        replace({selection.b, selection.b}, copy);
-        select_bytes({selection.b, selection.b + int(copy.size())});
+    if (!selection.empty()) {
+        auto copy = contents.substr(selection.start, selection.length());
+        replace({selection.end, selection.end}, copy);
+        select_bytes({selection.end, selection.end + int(copy.size())});
     } else {
         auto line = line_range();
-        auto copy = "\n" + contents.substr(line.a, line.b - line.a);
-        replace({line.b, line.b}, copy);
-        select_bytes({selection.a + int(copy.size()), selection.a + int(copy.size())});
+        auto copy = "\n" + contents.substr(line.start, line.length());
+        replace({line.end, line.end}, copy);
+        select_bytes({selection.start + int(copy.size()), selection.start + int(copy.size())});
     }
 }
 
 void Editor::delete_lines() {
     auto lines = line_range();
-    if (lines.b < int(contents.size()))
-        ++lines.b;
-    else if (lines.a > 0)
-        --lines.a;
-    if (lines.a != lines.b)
+    if (lines.end < int(contents.size()))
+        ++lines.end;
+    else if (lines.start > 0)
+        --lines.start;
+    if (!lines.empty())
         replace(lines, "");
 }
 
 void Editor::move_lines(bool down) {
     auto selection = selection_range();
     auto lines = line_range();
-    auto block = contents.substr(lines.a, lines.b - lines.a);
+    auto block = contents.substr(lines.start, lines.length());
     int delta;
     if (down) {
-        if (lines.b == int(contents.size()))
+        if (lines.end == int(contents.size()))
             return;
-        auto end = contents.find('\n', lines.b + 1);
+        auto end = contents.find('\n', lines.end + 1);
         if (end == contents.npos)
             end = contents.size();
-        auto next = contents.substr(lines.b + 1, end - lines.b - 1);
+        auto next = contents.substr(lines.end + 1, end - lines.end - 1);
         delta = next.size() + 1;
-        replace({lines.a, int(end)}, next + "\n" + block);
+        replace({lines.start, int(end)}, next + "\n" + block);
     } else {
-        if (lines.a == 0)
+        if (lines.start == 0)
             return;
-        int start = lines.a - 1;
+        int start = lines.start - 1;
         while (start > 0 && contents[start - 1] != '\n')
             --start;
-        auto previous = contents.substr(start, lines.a - start - 1);
-        delta = start - lines.a;
-        replace({start, lines.b}, block + "\n" + previous);
+        auto previous = contents.substr(start, lines.start - start - 1);
+        delta = start - lines.start;
+        replace({start, lines.end}, block + "\n" + previous);
     }
-    select_bytes({selection.a + delta, std::min(selection.b + delta, int(contents.size()))});
+    select_bytes({selection.start + delta, std::min(selection.end + delta, int(contents.size()))});
 }
 
 void Editor::format(const std::string &before, const std::string &after, bool prefix) {
-    if (changed)
-        refresh();
+    ensure_current();
     auto tb = active_buffer();
     GtkTextIter a, z;
     if (!gtk_text_buffer_get_selection_bounds(tb, &a, &z)) {
@@ -313,7 +301,7 @@ void Editor::format(const std::string &before, const std::string &after, bool pr
         return;
     }
     auto range = selection_range();
-    auto content = contents.substr(range.a, range.b - range.a);
+    auto content = contents.substr(range.start, range.length());
     std::string opening = before, closing = after;
     if (before == "\n```\n" && after == before) {
         std::string fence(std::max<size_t>(3, longest_backticks(content) + 1), '`');
@@ -332,38 +320,38 @@ void Editor::format(const std::string &before, const std::string &after, bool pr
     if ((before == "\n$$\n" || before == "\n```\n") && before == after) {
         auto left = opening.substr(1);
         auto right = closing.substr(0, closing.size() - 1);
-        int start = range.a - int(left.size()), end = range.b + int(right.size());
+        int start = range.start - int(left.size()), end = range.end + int(right.size());
         if (start >= 0 && end <= int(contents.size()) &&
             (start == 0 || contents[start - 1] == '\n') &&
             (end == int(contents.size()) || contents[end] == '\n') &&
             contents.compare(start, left.size(), left) == 0 &&
-            contents.compare(range.b, right.size(), right) == 0) {
+            contents.compare(range.end, right.size(), right) == 0) {
             replace({start, end}, content);
             select_bytes({start, start + int(content.size())});
             return;
         }
     }
-    if (!content.empty() && !closing.empty() && range.a >= int(opening.size()) &&
-        contents.compare(range.a - opening.size(), opening.size(), opening) == 0 &&
-        contents.compare(range.b, closing.size(), closing) == 0) {
-        range.a -= opening.size();
-        range.b += closing.size();
+    if (!content.empty() && !closing.empty() && range.start >= int(opening.size()) &&
+        contents.compare(range.start - opening.size(), opening.size(), opening) == 0 &&
+        contents.compare(range.end, closing.size(), closing) == 0) {
+        range.start -= opening.size();
+        range.end += closing.size();
         opening.clear();
         closing.clear();
     }
     if (!opening.empty() && opening.front() == '\n' &&
-        (range.a == 0 || contents[range.a - 1] == '\n'))
+        (range.start == 0 || contents[range.start - 1] == '\n'))
         opening.erase(0, 1);
     if (!closing.empty() && closing.back() == '\n' &&
-        (range.b == int(contents.size()) || contents[range.b] == '\n'))
+        (range.end == int(contents.size()) || contents[range.end] == '\n'))
         closing.pop_back();
     replace(range, opening + content + closing);
     refresh();
-    a = iter(range.a + opening.size());
-    z = iter(range.a + opening.size() + content.size());
+    a = iter(range.start + opening.size());
+    z = iter(range.start + opening.size() + content.size());
     if (before == "[" && !content.empty() && closing == "](url)") {
-        a = iter(range.a + opening.size() + content.size() + 2);
-        z = iter(range.a + opening.size() + content.size() + 5);
+        a = iter(range.start + opening.size() + content.size() + 2);
+        z = iter(range.start + opening.size() + content.size() + 5);
     }
     gtk_text_buffer_select_range(tb, &z, &a);
     gtk_widget_grab_focus(active_view());
@@ -372,7 +360,7 @@ bool Editor::indent_code(bool outdent) {
     auto selection = selection_range();
     auto lines = line_range();
     for (const auto &code : doc.code) {
-        if (!code.body.contains(selection.a) || lines.b > code.body.b)
+        if (!code.body.contains_caret(selection.start) || lines.end > code.body.end)
             continue;
         auto code_start = [&](int start, int end) {
             for (unsigned depth = 0; depth < code.quote_depth; ++depth) {
@@ -385,19 +373,19 @@ bool Editor::indent_code(bool outdent) {
             }
             return start;
         };
-        if (selection.a == selection.b && !outdent) {
+        if (selection.empty() && !outdent) {
             int column = 0;
-            for (auto p = contents.c_str() + code_start(lines.a, selection.a);
-                 p < contents.c_str() + selection.a; p = g_utf8_next_char(p))
+            for (auto p = contents.c_str() + code_start(lines.start, selection.start);
+                 p < contents.c_str() + selection.start; p = g_utf8_next_char(p))
                 column += *p == '\t' ? 4 - column % 4 : 1;
             replace(selection, std::string(4 - column % 4, ' '));
             return true;
         }
         std::string result;
-        int cursor = selection.a;
-        for (int start = lines.a; start <= lines.b;) {
+        int cursor = selection.start;
+        for (int start = lines.start; start <= lines.end;) {
             auto newline = contents.find('\n', start);
-            int end = newline == contents.npos ? lines.b : std::min(lines.b, int(newline));
+            int end = newline == contents.npos ? lines.end : std::min(lines.end, int(newline));
             int indent = code_start(start, end);
             int body = indent;
             result.append(contents, start, indent - start);
@@ -407,22 +395,22 @@ bool Editor::indent_code(bool outdent) {
                 else
                     while (body < end && body - indent < 4 && contents[body] == ' ')
                         ++body;
-                if (selection.a == selection.b && cursor > indent)
+                if (selection.empty() && cursor > indent)
                     cursor -= std::min(cursor - indent, body - indent);
             } else
                 result += "    ";
             result.append(contents, body, end - body);
-            if (end == lines.b)
+            if (end == lines.end)
                 break;
             result += '\n';
             start = end + 1;
         }
-        if (contents.compare(lines.a, lines.b - lines.a, result) != 0) {
+        if (contents.compare(lines.start, lines.length(), result) != 0) {
             replace(lines, result);
-            if (selection.a == selection.b)
+            if (selection.empty())
                 select_bytes({cursor, cursor});
             else
-                select_bytes({lines.a, lines.a + int(result.size())});
+                select_bytes({lines.start, lines.start + int(result.size())});
         }
         return true;
     }
@@ -430,17 +418,17 @@ bool Editor::indent_code(bool outdent) {
 }
 bool Editor::erase_code_indent() {
     auto selection = selection_range();
-    if (selection.a != selection.b)
+    if (!selection.empty())
         return false;
     for (const auto &code : doc.code) {
-        if (!code.body.contains(selection.a))
+        if (!code.body.contains_caret(selection.start))
             continue;
         auto line = line_range();
-        int pos = selection.a;
+        int pos = selection.start;
         int start = pos;
-        while (start > line.a && contents[start - 1] == ' ')
+        while (start > line.start && contents[start - 1] == ' ')
             --start;
-        if (start != line.a || start == pos)
+        if (start != line.start || start == pos)
             return false;
         int count = (pos - start - 1) % 4 + 1;
         replace({pos - count, pos}, "");
@@ -452,8 +440,7 @@ bool Editor::erase_code_indent() {
 bool Editor::enter() {
     if (source)
         return false;
-    if (changed)
-        refresh();
+    ensure_current();
     auto b = GTK_TEXT_BUFFER(buffer);
     if (gtk_text_buffer_get_has_selection(b))
         return false;
@@ -468,7 +455,7 @@ bool Editor::enter() {
         R"(^([ 	]*)([-+*]|[0-9]{1,9}[.)]|>)([ 	]+)(\[[ xX]\][ 	]+)?)");
     std::smatch m;
     for (const auto &code : doc.code) {
-        if (a <= code.range.a || !code.body.contains(p))
+        if (a <= code.range.start || !code.body.contains_caret(p))
             continue;
         size_t start = 0;
         for (unsigned depth = 0; depth < code.quote_depth; ++depth) {
@@ -487,18 +474,18 @@ bool Editor::enter() {
     if ((yaml || line == "$$" || std::regex_search(line, m, fence)) && gtk_text_iter_ends_line(&it)) {
         // An already paired opener should accept a normal line break.
         for (const auto &code : doc.code)
-            if (code.range.a >= a && code.range.a <= p && code.body.b < code.range.b && code.range.b > p)
+            if (code.range.start >= a && code.range.contains_byte(p) && code.body.end < code.range.end)
                 return false;
         for (const auto &o : doc.objects)
-            if (o.kind == Kind::DisplayMath && o.range.a == a && o.range.b > p)
+            if (o.as<DisplayMath>() && o.range.start == a && o.range.contains_byte(p))
                 return false;
         bool opener =
             yaml ||
             (line == "$$"
                  ? std::none_of(doc.objects.begin(), doc.objects.end(),
-                                [&](auto &o) { return o.kind == Kind::DisplayMath && o.range.b == p; })
+                                [&](const Object &o) { return o.as<DisplayMath>() && o.range.end == p; })
                  : std::any_of(doc.code.begin(), doc.code.end(), [&](auto &c) {
-                       return c.fenced && c.range.a >= a && c.range.a <= p && c.body.a >= p;
+                       return c.fenced && c.range.start >= a && c.range.start <= p && c.body.start >= p;
                    }));
         if (opener) {
             auto close = yaml || line == "$$" ? line : m[1].str() + m[2].str();
@@ -512,18 +499,19 @@ bool Editor::enter() {
         }
     }
     for (auto &c : doc.code)
-        if (c.range.contains(p))
+        if (c.range.contains_caret(p))
             return false;
     for (const auto &span : doc.spans)
-        if (span.style == "inline-code" && span.range.a <= p && p <= span.range.b)
+        if (span.style == "inline-code" && span.range.contains_caret(p))
             return false;
     for (auto &o : doc.objects) {
-        if (o.kind == Kind::InlineMath && o.range.a < p && p < o.range.b)
+        if (o.as<InlineMath>() && o.range.start < p && p < o.range.end)
             return false;
-        if (o.kind != Kind::DisplayMath || !o.range.contains(p))
+        auto display = o.as<DisplayMath>();
+        if (!display || !o.range.contains_caret(p))
             continue;
-        if (o.quoted && p < o.range.b && o.display_lines.b > o.display_lines.a) {
-            auto prefix = contents.substr(o.display_lines.a, o.range.a - o.display_lines.a);
+        if (o.quoted && display->lines && o.range.contains_byte(p)) {
+            auto prefix = contents.substr(display->lines->start, o.range.start - display->lines->start);
             replace({p, p}, "\n" + prefix);
             return true;
         }

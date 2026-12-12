@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <stdexcept>
+#include <string_view>
 
 namespace fs = std::filesystem;
 
@@ -53,9 +54,9 @@ class TemporaryAsset {
 };
 
 std::string image_markdown(const fs::path &file, const fs::path &site_relative) {
-    auto display = g_filename_display_basename(file.stem().c_str());
+    g_autofree char *display = g_filename_display_basename(file.stem().c_str());
     std::string alt;
-    for (char c : std::string(display)) {
+    for (char c : std::string_view(display)) {
         // Keep the filename literal in both Liquid and the Markdown image label.
         switch (c) {
         case '{': alt += "&#123;"; break;
@@ -66,11 +67,8 @@ std::string image_markdown(const fs::path &file, const fs::path &site_relative) 
         default: alt += c;
         }
     }
-    g_free(display);
-    auto url = g_uri_escape_string(site_relative.c_str(), "/", false);
-    auto markdown = "![" + alt + "]({{ \"" + url + "\" | absolute_url }})";
-    g_free(url);
-    return markdown;
+    g_autofree char *url = g_uri_escape_string(site_relative.c_str(), "/", false);
+    return "![" + alt + "]({{ \"" + url + "\" | absolute_url }})";
 }
 }
 

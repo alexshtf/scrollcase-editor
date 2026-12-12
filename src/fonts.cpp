@@ -3,19 +3,16 @@
 FontPreferences::FontPreferences(Editor &editor)
     : editor(editor), file(std::filesystem::path(g_get_user_config_dir()) / "scrollcase-editor" / "preferences.ini"),
       settings(g_key_file_new()) {
-    GError *error = nullptr;
+    g_autoptr(GError) error = nullptr;
     if (!g_key_file_load_from_file(settings, file.c_str(), G_KEY_FILE_KEEP_COMMENTS, &error)) {
         bool missing = g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT);
-        g_clear_error(&error);
         auto legacy = file.parent_path().parent_path() / "folio" / "preferences.ini";
         if (!missing || !g_key_file_load_from_file(settings, legacy.c_str(), G_KEY_FILE_KEEP_COMMENTS, nullptr))
             return;
     }
     auto read = [&](const char *key, const std::string &fallback) {
-        char *value = g_key_file_get_string(settings, "Fonts", key, nullptr);
-        std::string result = value && *value ? value : fallback;
-        g_free(value);
-        return result;
+        g_autofree char *value = g_key_file_get_string(settings, "Fonts", key, nullptr);
+        return value && *value ? std::string(value) : fallback;
     };
     editor.set_fonts(read("Prose", editor.prose_font()), read("Monospace", editor.code_font()));
 }
@@ -33,14 +30,12 @@ void FontPreferences::save() {
     g_key_file_set_string(settings, "Fonts", "Monospace", editor.code_font().c_str());
     std::error_code ec;
     std::filesystem::create_directories(file.parent_path(), ec);
-    GError *error = nullptr;
+    g_autoptr(GError) error = nullptr;
     if (!ec && g_key_file_save_to_file(settings, file.c_str(), &error))
         return;
-    auto alert = gtk_alert_dialog_new("Could not save font preferences");
+    g_autoptr(GtkAlertDialog) alert = gtk_alert_dialog_new("Could not save font preferences");
     gtk_alert_dialog_set_detail(alert, error ? error->message : ec.message().c_str());
     gtk_alert_dialog_show(alert, window);
-    g_object_unref(alert);
-    g_clear_error(&error);
 }
 
 void FontPreferences::set_code_font_filter(bool show_all) {
@@ -48,7 +43,7 @@ void FontPreferences::set_code_font_filter(bool show_all) {
         gtk_font_dialog_set_filter(code_dialog, nullptr);
         return;
     }
-    auto filter = gtk_custom_filter_new(
+    g_autoptr(GtkCustomFilter) filter = gtk_custom_filter_new(
         +[](gpointer item, gpointer) -> gboolean {
             auto family = PANGO_IS_FONT_FACE(item) ? pango_font_face_get_family(PANGO_FONT_FACE(item))
                           : PANGO_IS_FONT_FAMILY(item) ? PANGO_FONT_FAMILY(item)
@@ -57,7 +52,6 @@ void FontPreferences::set_code_font_filter(bool show_all) {
         },
         nullptr, nullptr);
     gtk_font_dialog_set_filter(code_dialog, GTK_FILTER(filter));
-    g_object_unref(filter);
 }
 
 GtkWidget *FontPreferences::picker(bool monospace) {
@@ -69,10 +63,9 @@ GtkWidget *FontPreferences::picker(bool monospace) {
     auto widget = gtk_font_dialog_button_new(dialog);
     auto button = GTK_FONT_DIALOG_BUTTON(widget);
     gtk_font_dialog_button_set_level(button, GTK_FONT_LEVEL_FAMILY);
-    auto desc = pango_font_description_new();
+    g_autoptr(PangoFontDescription) desc = pango_font_description_new();
     pango_font_description_set_family(desc, (monospace ? editor.code_font() : editor.prose_font()).c_str());
     gtk_font_dialog_button_set_font_desc(button, desc);
-    pango_font_description_free(desc);
     gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, title, -1);
     g_object_set_data(G_OBJECT(widget), "monospace", GINT_TO_POINTER(monospace));
     g_signal_connect(button, "notify::font-desc",

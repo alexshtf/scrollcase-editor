@@ -40,13 +40,16 @@ build/math/%.o: $(MICRO)/src/%.cpp $(MATH_TREE)/.ready
 
 .PHONY: check check-ui
 check: all
-	$(MAKE) build/editor-check
+	$(MAKE) build/editor-check build/session-check
 	./build/editor-check
+	./build/session-check
 check-ui: check
 	$(MAKE) build/files-check
 	$(GTK_RUNNER) ./build/editor-check --gtk
 	$(GTK_RUNNER) ./build/files-check
 build/editor-check: tests/editor.cpp
+build/session-check: tests/document_session.cpp build/document_session.o build/file_format.o Makefile
+	$(CXX) $(APP_CPPFLAGS) $(CXXFLAGS) -UNDEBUG $(LDFLAGS) $(filter %.cpp %.o,$^) $(shell pkg-config --libs gio-2.0) -o $@
 build/files-check: tests/files.cpp
 build/editor-check build/files-check: $(filter-out build/main.o,$(APP_OBJ)) $(MATH_OBJ) Makefile
 	$(CXX) $(APP_CPPFLAGS) $(CXXFLAGS) -UNDEBUG $(LDFLAGS) $(filter %.cpp,$^) $(filter %.o,$^) $(LIBS) -o $@

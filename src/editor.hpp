@@ -1,28 +1,52 @@
 #pragma once
+#include "async_scope.hpp"
 #include "markdown.hpp"
 #include "math_macros.hpp"
+#include "text_index.hpp"
 #include "visual.hpp"
 #include <gtksourceview/gtksource.h>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <unordered_map>
+#include <utility>
 
 class Editor {
-  public:
     GtkSourceBuffer *buffer;
     GtkWidget *view;
     GtkWidget *pane;
     GtkWidget *languages;
     Document doc;
     std::string folder, workspace;
-    std::function<void(const std::string &)> open_link;
     bool source = false;
-    std::function<void(bool)> updated;
+
+  public:
+    std::function<void(const std::string &)> open_link;
+    std::function<void(const std::string &)> text_changed;
     Editor();
     ~Editor();
+    Editor(const Editor &) = delete;
+    Editor &operator=(const Editor &) = delete;
+    GtkWidget *widget() const { return pane; }
+    GtkWidget *language_picker() const { return languages; }
+    GtkWidget *write_view() const { return view; }
+    GtkSourceBuffer *write_buffer() const { return buffer; }
+    const std::string &document_folder() const { return folder; }
+    const std::string &asset_root() const { return workspace; }
+    const Document &document() {
+        ensure_current();
+        return doc;
+    }
     void load(const std::string &text, const std::string &base);
     std::string text() const;
+    const std::string &current_text() {
+        ensure_current();
+        return contents;
+    }
     void toggle();
+    bool is_source_mode() const {
+        return source;
+    }
     GtkTextBuffer *active_buffer() const {
         return source ? history : GTK_TEXT_BUFFER(buffer);
     }
@@ -61,7 +85,6 @@ class Editor {
     bool find(GtkSourceSearchContext *source_search, bool forward);
     std::function<void()> remember_selection();
     void format(const std::string &before, const std::string &after, bool prefix = false);
-    void queue(bool changed);
     void refresh();
     void undo(bool redo);
     void draw_rules(GtkSnapshot *);
@@ -73,6 +96,32 @@ class Editor {
 
   private:
     GtkTextBuffer *history;
+    // The parser and Write buffer can catch up to history independently.
+    // In Source mode we keep parsing, but leave Write untouched until toggle().
+    struct Revisions {
+        std::uint64_t document = 1;
+        std::uint64_t parsed = 0;
+        std::uint64_t projected = 1;
+        bool needs_parse() const { return parsed != document; }
+        bool needs_projection() const { return projected != document; }
+    } revisions;
+    enum class Presentation { Caret, Layout, Restyle };
+    Presentation pending_presentation = Presentation::Restyle;
+    guint refresh_idle = 0;
+    void request_refresh(Presentation work = Presentation::Caret);
+    void ensure_current();
+    void refresh_projection(bool edited);
+
+    // GTK emits synchronous signals even for changes we make ourselves.
+    enum class Origin { Input, Replacement, Projection };
+    Origin origin = Origin::Input;
+    struct ScopedOrigin {
+        Origin &slot;
+        Origin previous;
+        ScopedOrigin(Origin &slot, Origin next) : slot(slot), previous(std::exchange(slot, next)) {}
+        ~ScopedOrigin() { slot = previous; }
+    };
+
     MathMacros math_macros;
     GtkShortcut *math_shortcut;
     GtkWidget *stack, *source_view, *write_overlay;
@@ -80,7 +129,6 @@ class Editor {
     std::string prose_family = "Noto Serif", code_family = "DejaVu Sans Mono";
     int column = 150;
     int copy_gutter = 0;
-    bool geometry_changed = true;
     int zoom = 100, byte_cursor = 0;
     struct Decoration {
         enum Style { Panel, FencedPanel, HeadingRule, QuoteBar } style;
@@ -95,32 +143,26 @@ class Editor {
     void copy_code(GtkWidget *button);
     void update_decorations();
     void trim_decorations(size_t count);
-    bool projection_stale = false;
-    GtkTextIter from_source_offset(int offset) const;
     struct Preview {
-        Range range;
-        Kind kind;
+        const Object &object; // Used only while reconciling this parse.
         int offset;
         int width;
         bool replaces_source;
         Visual image;
         std::string key;
-        std::string description{};
     };
     std::vector<GtkTextChildAnchor *> anchors;
-    std::vector<int> anchor_bytes;
     std::unordered_map<std::string, Visual> pictures;
     void clear_anchors();
     void synchronize_projection();
     void index_anchors();
-    void reconcile(std::vector<Preview> &);
+    void reconcile(std::vector<Preview> &, bool resize);
     void mount(const Preview &preview);
-    void activate_object(Range, Kind);
+    void activate_object(Range);
     GtkWidget *cell_entry = nullptr;
     guint pending_cell_close = 0;
     void close_cell();
     void edit_cell(GtkWidget *, Range, double, double);
-    bool replacing = false;
     void include_previews(GtkTextIter &a, GtkTextIter &b) const;
     Range selection_range();
     Range line_range();
@@ -130,17 +172,21 @@ class Editor {
     void copy(bool cut);
     void paste();
     bool erase_code_indent();
-    std::shared_ptr<int> document_session = std::make_shared<int>(0);
-    int source_offset(GtkTextIter) const;
-    std::vector<int> offsets;
+    // Bookmarks keep a weak reference. Loading another document invalidates
+    // outstanding selections and cancels clipboard reads, even for the same path.
+    std::shared_ptr<AsyncScope> document_session = std::make_shared<AsyncScope>();
+    TextIndex positions;
+    SourceOffset source_offset(GtkTextIter) const;
+    GtkTextIter history_iter(SourceOffset offset) const;
+    GtkTextIter from_source_offset(SourceOffset offset,
+                                  TextIndex::Side side = TextIndex::Side::BeforeAnchors) const;
+    GtkTextIter iter(int byte, TextIndex::Side side = TextIndex::Side::BeforeAnchors) const;
+    int byte(GtkTextIter at) const;
     std::vector<std::string> language_ids;
     std::string contents;
     int active_code = -1, last_width = -1;
     std::vector<int> active_signature;
-    guint pending = 0;
-    bool changed = true, refreshing = false, force = true, dark = false, theme_initialized = false;
-    GtkTextIter iter(int byte) const;
-    int byte(GtkTextIter at) const;
+    bool dark = false, theme_initialized = false;
     GtkTextTag *named(const std::string &name) const;
     void apply(GtkTextTag *, Range);
     struct Token {

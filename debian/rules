@@ -39,4 +39,4 @@ binary-arch: build-arch
 clean:
 	$(RM) -r build/math build/microtex-layout build/e2e
 	$(RM) build/scrollcase-resources.c
-	$(RM) build/*.o build/*.d build/scrollcase-editor build/editor-check build/files-check build/e2e-check debian/files
+	$(RM) build/*.o build/*.d build/scrollcase-editor build/editor-check build/session-check build/files-check build/e2e-check debian/files
