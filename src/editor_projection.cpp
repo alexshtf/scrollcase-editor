@@ -590,7 +590,10 @@ void Editor::mount(const Preview &preview) {
     auto it = iter(preview.offset);
     auto anchor = gtk_text_buffer_create_child_anchor(tb, &it);
     anchors.push_back(GTK_TEXT_CHILD_ANCHOR(g_object_ref(anchor)));
-    auto area = preview.image.texture ? gtk_picture_new() : gtk_drawing_area_new();
+    // Generic drawing areas don't expose their accessible labels to screen readers.
+    auto area = preview.image.texture ? gtk_picture_new()
+                                     : GTK_WIDGET(g_object_new(GTK_TYPE_DRAWING_AREA, "accessible-role",
+                                                               GTK_ACCESSIBLE_ROLE_IMG, nullptr));
     if (preview.image.texture)
         gtk_picture_set_can_shrink(GTK_PICTURE(area), false);
     auto info = new AnchorInfo{preview.key, preview.range, preview.replaces_source, area};

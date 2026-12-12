@@ -1,3 +1,11 @@
+scrollcase-editor (0.2.19) unstable; urgency=medium
+
+  * Expose equation and table preview labels to screen readers.
+  * Add 21 end-to-end tests that drive the editor in an isolated desktop
+    session and a check-all target for running all suites unattended.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Sat, 12 Dec 2026 13:28:28 +0200
+
 scrollcase-editor (0.2.18) unstable; urgency=medium
 
   * Keep earlier text visible when a heading ends in a bare email address.
