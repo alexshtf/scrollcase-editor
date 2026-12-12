@@ -114,3 +114,115 @@ Let the editor show the source until the command has a body.
      _at = a;
      _type = a->_type;
    }
+
+Limit commands, environments, named colors and column types to one preview.
+--- a/src/core/macro.h
++++ b/src/core/macro.h
+@@ -5,6 +5,10 @@
+ #include "common.h"
+
++#include <functional>
+ #include <map>
++#include <memory>
+ #include <string>
++#include <type_traits>
++#include <vector>
+
+ namespace tex {
+@@ -128,4 +132,38 @@
+ };
+
++// Nested parsers share the surrounding equation's definitions. Keep only
++// the entries changed during a render, including any displaced built-ins.
++class DefinitionScope {
++  inline static DefinitionScope* current = nullptr;
++  DefinitionScope* previous = current;
++  bool conflicts = NewCommandMacro::_errIfConflict;
++  std::vector<std::function<void()>> restore;
++
++public:
++  DefinitionScope() { current = this; }
++  DefinitionScope(const DefinitionScope&) = delete;
++  DefinitionScope& operator=(const DefinitionScope&) = delete;
++
++  ~DefinitionScope() {
++    for (auto it = restore.rbegin(); it != restore.rend(); ++it) (*it)();
++    NewCommandMacro::_errIfConflict = conflicts;
++    current = previous;
++  }
++
++  template<class K, class V>
++  static void save(std::map<K, V>& table, const K& key) {
++    if (!current) return;  // Installing the built-ins.
++    auto original = std::make_shared<typename std::map<K, V>::node_type>();
++    current->restore.emplace_back([&table, key, original] {
++      auto local = table.extract(key);
++      if constexpr (std::is_same_v<V, MacroInfo*>) {
++        if (local) delete local.mapped();
++      }
++      if (*original) table.insert(std::move(*original));
++    });
++    *original = table.extract(key);
++  }
++};
++
+ class InflationMacroInfo : public MacroInfo {
+ private:
+--- a/src/core/macro.cpp
++++ b/src/core/macro.cpp
+@@ -21,4 +21,6 @@
+       + " already exists! Use renewcommand instead!"
+     );
++  DefinitionScope::save(_codes, name);
++  DefinitionScope::save(_replacements, name);
+ }
+
+@@ -29,4 +31,6 @@
+       + " is no defined! Use newcommand instead!"
+     );
++  DefinitionScope::save(_codes, name);
++  DefinitionScope::save(_replacements, name);
+ }
+
+@@ -131,4 +135,5 @@
+
+ void MacroInfo::add(const wstring& name, MacroInfo* mac) {
++  DefinitionScope::save(_commands, name);
+   auto it = _commands.find(name);
+   if (it != _commands.end()) delete it->second;
+--- a/src/atom/atom_basic.cpp
++++ b/src/atom/atom_basic.cpp
+@@ -7,4 +7,5 @@
+ #include "core/core.h"
+ #include "core/formula.h"
++#include "core/macro.h"
+ #include "fonts/fonts.h"
+ #include "graphic/graphic.h"
+@@ -223,4 +224,5 @@
+
+ void ColorAtom::defineColor(const string& name, color c) {
++  DefinitionScope::save(_colors, name);
+   _colors[name] = c;
+ }
+--- a/src/atom/atom_matrix.cpp
++++ b/src/atom/atom_matrix.cpp
+@@ -2,4 +2,5 @@
+
+ #include "atom/atom_impl.h"
++#include "core/macro.h"
+
+ using namespace std;
+@@ -20,4 +21,5 @@
+
+ void MatrixAtom::defineColumnSpecifier(const wstring& rep, const wstring& spe) {
++  DefinitionScope::save(_colspeReplacement, rep);
+   _colspeReplacement[rep] = spe;
+ }
+--- a/src/latex.cpp
++++ b/src/latex.cpp
+@@ -134,4 +134,5 @@
+
+ TeXRender* LaTeX::parse(const wstring& latex, int width, float textSize, float lineSpace, color fg) {
++  DefinitionScope definitions;
+   bool lined = true;
+   if (startswith(latex, L"$$") || startswith(latex, L"\\[")) {

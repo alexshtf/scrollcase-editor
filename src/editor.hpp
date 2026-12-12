@@ -125,6 +125,7 @@ class Editor {
     Range selection_range();
     Range line_range();
     void select_bytes(Range range);
+    std::optional<std::string> empty_fence_prefix;
     bool select_block_contents();
     void copy(bool cut);
     void paste();

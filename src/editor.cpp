@@ -78,6 +78,9 @@ Editor::Editor() {
                      }),
                      this);
     pane = gtk_overlay_new();
+    // GTK installs the zoom provider on the display shared by all document windows.
+    static unsigned next_editor = 0;
+    gtk_widget_set_name(pane, ("scrollcase-editor-" + std::to_string(++next_editor)).c_str());
     auto scroller = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroller), GTK_POLICY_EXTERNAL,
                                    GTK_POLICY_AUTOMATIC);
@@ -181,6 +184,33 @@ Editor::Editor() {
     g_signal_connect_swapped(b, "changed", G_CALLBACK(+[](Editor *e) { e->queue(true); }), this);
     g_signal_connect_swapped(b, "notify::cursor-position", G_CALLBACK(+[](Editor *e) { e->queue(false); }),
                              this);
+    for (auto target : {b, history}) {
+        g_signal_connect(target, "notify::cursor-position",
+                         G_CALLBACK(+[](GtkTextBuffer *tb, GParamSpec *, gpointer data) {
+                             auto e = static_cast<Editor *>(data);
+                             if (tb == e->active_buffer())
+                                 e->empty_fence_prefix.reset();
+                         }),
+                         this);
+        g_signal_connect(target, "insert-text",
+                         G_CALLBACK(+[](GtkTextBuffer *tb, GtkTextIter *at, char *, int, gpointer data) {
+                             auto e = static_cast<Editor *>(data);
+                             if (!e->empty_fence_prefix || e->refreshing || tb != e->active_buffer())
+                                 return;
+                             auto line = *e->empty_fence_prefix + "\n";
+                             e->empty_fence_prefix.reset();
+                             GtkTextIter cursor;
+                             gtk_text_buffer_get_iter_at_mark(tb, &cursor, gtk_text_buffer_get_insert(tb));
+                             if (!gtk_text_iter_equal(&cursor, at))
+                                 return;
+                             // Prepare the line inside the same GTK user action, then let the
+                             // original insertion continue just before its newline.
+                             gtk_text_buffer_insert(tb, at, line.data(), line.size());
+                             gtk_text_iter_backward_char(at);
+                             gtk_text_buffer_place_cursor(tb, at);
+                         }),
+                         this);
+    }
     g_signal_connect(b, "insert-text",
                      G_CALLBACK(+[](GtkTextBuffer *, GtkTextIter *at, char *text, int n, gpointer data) {
                          auto e = static_cast<Editor *>(data);
@@ -387,9 +417,10 @@ void Editor::set_zoom(int percent) {
     zoom = std::clamp(percent, 60, 220);
     if (last_width >= 0)
         resized(last_width);
-    std::string css = "textview.write-view {font-family:" + css_family(prose_family) +
+    auto selector = "#" + std::string(gtk_widget_get_name(pane)) + " textview.";
+    std::string css = selector + "write-view {font-family:" + css_family(prose_family) +
                       ",serif;font-size:" + std::to_string(17 * zoom / 100.) +
-                      "px;} textview.source-view {font-family:" + css_family(code_family) +
+                      "px;}" + selector + "source-view {font-family:" + css_family(code_family) +
                       ",monospace;font-size:" + std::to_string(14 * zoom / 100.) + "px;}";
     gtk_css_provider_load_from_string(zoom_css, css.c_str());
     // GTK hit testing below a paragraph uses its unfiltered byte count. Keep
@@ -461,6 +492,7 @@ std::string Editor::text() const {
     return s;
 }
 void Editor::load(const std::string &str, const std::string &base) {
+    empty_fence_prefix.reset();
     document_session = std::make_shared<int>(0);
     close_cell();
     folder = base;

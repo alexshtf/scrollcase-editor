@@ -28,6 +28,7 @@ bool Editor::expand_math_macro() {
 void Editor::undo(bool redo) {
     if (!(redo ? gtk_text_buffer_get_can_redo(history) : gtk_text_buffer_get_can_undo(history)))
         return;
+    empty_fence_prefix.reset();
     close_cell();
     if (!source && changed)
         refresh();
@@ -204,6 +205,11 @@ bool Editor::select_block_contents() {
     for (const auto &code : doc.code)
         if (code.literal && inside(code.range)) {
             select_bytes(code.body);
+            // Adjacent fences have no body line. Defer creating it until the user types.
+            if (code.fenced && code.literal->empty() && code.body.a < code.range.b) {
+                auto marker = contents.find_first_not_of(" \t>", code.body.a);
+                empty_fence_prefix = contents.substr(code.body.a, marker - code.body.a);
+            }
             return true;
         }
     for (const auto &object : doc.objects)

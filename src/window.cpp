@@ -49,7 +49,6 @@ class Window : public std::enable_shared_from_this<Window> {
     GtkSourceSearchContext *search_context, *source_search;
     GtkWidget *subtitle, *zoom_label, *smaller, *larger, *write_mode, *root_name;
     fs::path path, root;
-    RecentFolders recent_folders;
     std::set<fs::path> expanded;
     std::vector<std::pair<int, std::string>> outline_labels;
     std::string saved, etag;
@@ -144,7 +143,7 @@ class Window : public std::enable_shared_from_this<Window> {
         gtk_accessible_update_property(GTK_ACCESSIBLE(recent), GTK_ACCESSIBLE_PROPERTY_LABEL, "Recent folders", -1);
         recent_popover = GTK_POPOVER(gtk_popover_new());
         gtk_menu_button_set_popover(GTK_MENU_BUTTON(recent), GTK_WIDGET(recent_popover));
-        update_recent_folders();
+        on_signal(GTK_WIDGET(recent_popover), "show", [this] { update_recent_folders(); });
         gtk_box_append(GTK_BOX(folder_controls), recent);
         auto stack = gtk_stack_new();
         auto sidebar_tabs = gtk_stack_switcher_new();
@@ -647,6 +646,8 @@ class Window : public std::enable_shared_from_this<Window> {
                   root, [this](const fs::path &selected) { open(selected); });
     }
     void update_recent_folders() {
+        // A different window may have opened a folder since this menu was last shown.
+        RecentFolders recent_folders;
         auto list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_popover_set_child(recent_popover, list);
         if (recent_folders.entries().empty())
@@ -744,11 +745,16 @@ class Window : public std::enable_shared_from_this<Window> {
     }
     void open_folder(const fs::path &folder) {
         root = folder.has_filename() || folder == folder.root_path() ? folder : folder.parent_path();
-        recent_folders.remember(root);
-        update_recent_folders();
+        RecentFolders().remember(root);
         expanded.clear();
         tree();
         update();
+    }
+    bool same_revision() const {
+        g_autoptr(GFile) file = g_file_new_for_path(path.c_str());
+        g_autoptr(GFileInfo) info = g_file_query_info(file, G_FILE_ATTRIBUTE_ETAG_VALUE,
+                                                      G_FILE_QUERY_INFO_NONE, nullptr, nullptr);
+        return info && !etag.empty() && g_strcmp0(g_file_info_get_etag(info), etag.c_str()) == 0;
     }
     void open(const fs::path &target, const std::string &fragment = {}) {
         std::error_code ec;
@@ -757,7 +763,7 @@ class Window : public std::enable_shared_from_this<Window> {
             open_folder(absolute);
             return;
         }
-        if (absolute == path) {
+        if (absolute == path && same_revision()) {
             gtk_notebook_set_current_page(tabs, 0);
             jump_to_heading(fragment);
             return;
@@ -998,6 +1004,13 @@ class Window : public std::enable_shared_from_this<Window> {
     void save_to(const fs::path &dest, Callback done) {
         auto raw = editor.text();
         auto bytes = format.encode(raw, saved);
+        // GIO can create a missing file even when given the original ETag.
+        std::error_code ec;
+        if (dest == path && !fs::is_regular_file(dest, ec)) {
+            error("The original file is no longer available at “" + dest.string() +
+                  "”. Use Save As to save your changes to a new file.");
+            return;
+        }
         auto f = g_file_new_for_path(dest.c_str());
         char *tag = nullptr;
         GError *e = nullptr;
@@ -1293,14 +1306,25 @@ class Window : public std::enable_shared_from_this<Window> {
         }
     }
 };
-static Window *current(GtkApplication *app) {
+static Window *present_editor(GtkApplication *app, const fs::path &document = {}, bool multiple = false) {
     using Owner = std::shared_ptr<Window>;
+    Window *candidate = nullptr;
     for (auto item = gtk_application_get_windows(app); item; item = item->next) {
         auto owner = static_cast<Owner *>(g_object_get_data(G_OBJECT(item->data), "editor-window"));
-        if (owner) {
-            gtk_window_present((*owner)->window);
-            return owner->get();
+        if (!owner)
+            continue;
+        auto w = owner->get();
+        if (!document.empty() && w->path == document) {
+            candidate = w;
+            break;
         }
+        // A batch may reuse a blank window, but never replace a file opened earlier in the batch.
+        if (!candidate && (!multiple || (w->path.empty() && !w->dirty())))
+            candidate = w;
+    }
+    if (candidate) {
+        gtk_window_present(candidate->window);
+        return candidate;
     }
     auto w = std::make_shared<Window>(app);
     g_object_set_data_full(
@@ -1309,19 +1333,37 @@ static Window *current(GtkApplication *app) {
     gtk_window_present(w->window);
     return w.get();
 }
+static void open_files(GtkApplication *app, GFile **files, int count) {
+    fs::path folder;
+    std::vector<fs::path> documents;
+    for (int i = 0; i < count; ++i) {
+        g_autofree char *path = g_file_get_path(files[i]);
+        if (!path)
+            continue;
+        std::error_code ec;
+        if (fs::is_directory(path, ec))
+            folder = path;
+        else
+            documents.emplace_back(path);
+    }
+    if (documents.empty()) {
+        auto window = present_editor(app);
+        if (!folder.empty())
+            window->open_folder(folder);
+    }
+    for (const auto &document : documents) {
+        auto window = present_editor(app, document, documents.size() > 1);
+        if (!folder.empty())
+            window->open_folder(folder);
+        window->open(document);
+    }
+}
 void connect_editor_window(GtkApplication *app) {
-    g_signal_connect(app, "activate", G_CALLBACK(+[](GtkApplication *a, gpointer) { current(a); }),
+    g_signal_connect(app, "activate", G_CALLBACK(+[](GtkApplication *a, gpointer) { present_editor(a); }),
                      nullptr);
     g_signal_connect(app, "open",
                      G_CALLBACK(+[](GtkApplication *a, GFile **files, int n, const char *, gpointer) {
-                         auto w = current(a);
-                         for (int i = 0; i < n; ++i) {
-                             auto p = g_file_get_path(files[i]);
-                             if (p) {
-                                 w->open(p);
-                                 g_free(p);
-                             }
-                         }
+                         open_files(a, files, n);
                      }),
                      nullptr);
 }

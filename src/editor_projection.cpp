@@ -167,8 +167,9 @@ void Editor::refresh() {
                           std::to_string(zoom) + "/" + prose_family + " " +
                           contents.substr(o.range.a, o.range.b - o.range.a);
         key += (dark ? "/dark/" : "/light/") + std::to_string(monitor_scale);
+        // A reference definition can change the destination without touching the image markup.
         if (o.kind == Kind::Picture)
-            key += "/" + folder + "/" + workspace;
+            key += '\0' + folder + '\0' + workspace + '\0' + o.value;
         if (editing && !below) {
             if (auto cached = pictures.find(key); cached != pictures.end())
                 used.emplace(key, cached->second);

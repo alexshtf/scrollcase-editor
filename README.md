@@ -8,7 +8,7 @@ Scrollcase is a native GNOME Markdown editor written in C++17 with GTK 4 and Gtk
 
 ## Run
 
-From a built checkout, run `./build/scrollcase-editor` to start writing. To open a workspace and a document together, pass the folder and file paths. Try it with the editing guide in this repo.
+From a built checkout, run `./build/scrollcase-editor` to start writing. Pass several files to open each in its own window. To open a workspace and a document together, pass the folder and file paths. Try it with the editing guide in this repo.
 
 ```sh
 ./build/scrollcase-editor ./docs ./docs/editing.md

@@ -6,6 +6,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -140,14 +141,18 @@ static GtkWindow *transient_for(GtkWindow *window) {
     return nullptr;
 }
 
-static void check_save_as(GtkApplication *app, const fs::path &first, const fs::path &second) {
-    auto open = [&](const fs::path &path) {
-        auto file = g_file_new_for_path(path.c_str());
-        g_application_open(G_APPLICATION(app), &file, 1, "");
+static void open_files(GtkApplication *app, std::initializer_list<fs::path> paths) {
+    std::vector<GFile *> files;
+    for (auto &path : paths)
+        files.push_back(g_file_new_for_path(path.c_str()));
+    g_application_open(G_APPLICATION(app), files.data(), files.size(), "");
+    for (auto file : files)
         g_object_unref(file);
-        settle();
-    };
-    open(first);
+    settle();
+}
+
+static void check_save_as(GtkApplication *app, const fs::path &first, const fs::path &second) {
+    open_files(app, {first});
     auto window = gtk_application_get_active_window(app);
     assert(gtk_widget_activate_action(GTK_WIDGET(window), "win.save-as", nullptr));
     settle();
@@ -155,7 +160,7 @@ static void check_save_as(GtkApplication *app, const fs::path &first, const fs::
     assert(chooser && gtk_widget_get_visible(GTK_WIDGET(chooser)));
 
     // A second launch can open a file in this window despite the modal chooser.
-    open(second);
+    open_files(app, {second});
     for (int i = 0; i < 200 && gtk_widget_get_visible(GTK_WIDGET(chooser)); ++i) {
         settle();
         g_usleep(5000);
@@ -164,6 +169,106 @@ static void check_save_as(GtkApplication *app, const fs::path &first, const fs::
     assert(gtk_window_get_title(window) == second.filename().string() + " — Scrollcase");
     g_object_unref(chooser);
     gtk_window_destroy(window);
+    settle();
+}
+
+static void check_reopen(GtkApplication *app, const fs::path &root) {
+    auto path = root / "Reload.md";
+    std::ofstream(path) << "before\n";
+    open_files(app, {path});
+    auto window = gtk_application_get_active_window(app);
+    assert(gtk_widget_activate_action(GTK_WIDGET(window), "win.source", nullptr));
+    auto buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(gtk_window_get_focus(window)));
+    auto click_file = [&] {
+        auto row = descendant(GTK_WIDGET(window), [&](GtkWidget *w) {
+            return gtk_widget_has_css_class(w, "current-file-button") &&
+                   g_strcmp0(gtk_widget_get_tooltip_text(w), path.filename().c_str()) == 0;
+        });
+        assert(row);
+        g_signal_emit_by_name(row, "clicked");
+        settle();
+    };
+    std::ofstream(path) << "after\r\n";
+    fs::last_write_time(path, fs::last_write_time(path) + std::chrono::seconds(2));
+    click_file();
+    assert(buffer_text(buffer) == "after\n");
+    gtk_text_buffer_insert_at_cursor(buffer, "edit ", -1);
+    click_file();
+    assert(!transient_for(window) && buffer_text(buffer) == "edit after\n");
+    assert(gtk_widget_activate_action(GTK_WIDGET(window), "win.save", nullptr));
+    assert(read(path) == "edit after\r\n");
+
+    gtk_text_buffer_insert_at_cursor(buffer, "draft ", -1);
+    auto draft = buffer_text(buffer);
+    std::ofstream(path) << "external";
+    fs::last_write_time(path, fs::last_write_time(path) + std::chrono::seconds(3));
+    for (auto choice : {"Cancel", "Discard"}) {
+        click_file();
+        auto prompt = transient_for(window);
+        assert(prompt && buffer_text(buffer) == draft);
+        press(prompt, choice);
+        g_object_unref(prompt);
+    }
+    assert(buffer_text(buffer) == "external" && !gtk_text_buffer_get_modified(buffer));
+    gtk_window_destroy(window);
+    settle();
+}
+
+static void check_missing_file(GtkApplication *app, const fs::path &root) {
+    auto path = root / "Before.md", moved = root / "After.md";
+    std::ofstream(path) << "on disk";
+    open_files(app, {path});
+    auto window = gtk_application_get_active_window(app);
+    assert(gtk_widget_activate_action(GTK_WIDGET(window), "win.source", nullptr));
+    auto buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(gtk_window_get_focus(window)));
+    gtk_text_buffer_insert_at_cursor(buffer, "draft ", -1);
+    fs::rename(path, moved);
+    assert(gtk_widget_activate_action(GTK_WIDGET(window), "win.save", nullptr));
+    settle();
+    assert(!fs::exists(path) && read(moved) == "on disk");
+    assert(buffer_text(buffer) == "draft on disk" && gtk_text_buffer_get_modified(buffer));
+    auto warning = transient_for(window);
+    assert(warning);
+    gtk_window_close(warning);
+    settle();
+    g_object_unref(warning);
+    gtk_window_destroy(window);
+    settle();
+}
+
+static void check_multiple_files(GtkApplication *app, const fs::path &first, const fs::path &second) {
+    open_files(app, {first, second});
+    auto find = [&](const fs::path &path) {
+        for (auto it = gtk_application_get_windows(app); it; it = it->next) {
+            auto window = GTK_WINDOW(it->data);
+            if (gtk_window_get_title(window) == path.filename().string() + " — Scrollcase")
+                return window;
+        }
+        return static_cast<GtkWindow *>(nullptr);
+    };
+    auto a = find(first), b = find(second);
+    assert(a && b && a != b);
+    auto font_size = [](GtkWindow *window) {
+        auto view = descendant(GTK_WIDGET(window), [](GtkWidget *w) {
+            return gtk_widget_has_css_class(w, "write-view");
+        });
+        assert(view);
+        return pango_font_description_get_size(
+            pango_context_get_font_description(gtk_widget_get_pango_context(view)));
+    };
+    auto initial = font_size(b);
+    assert(gtk_widget_activate_action(GTK_WIDGET(a), "win.zoom-in", nullptr));
+    for (int i = 0; i < 100 && font_size(a) == initial; ++i) {
+        settle();
+        g_usleep(5000);
+    }
+    assert(font_size(a) > initial && font_size(b) == initial);
+    open_files(app, {first});
+    open_files(app, {second, first});
+    assert(g_list_length(gtk_application_get_windows(app)) == 2);
+    assert(find(first) == a && find(second) == b);
+    while (auto windows = gtk_application_get_windows(app))
+        gtk_window_destroy(GTK_WINDOW(windows->data));
     settle();
 }
 
@@ -347,13 +452,13 @@ int main() {
     assert(g_application_register(G_APPLICATION(app), nullptr, nullptr));
     check_recent_folders(app, root);
     check_save_as(app, original, other);
+    check_reopen(app, root);
+    check_missing_file(app, root);
+    check_multiple_files(app, original, other);
     check_macro_tab(app, root);
     check_files_scroll(app, root / ".scroll");
-    GFile *files[] = {g_file_new_for_path(root.c_str()), g_file_new_for_path(original.c_str())};
-    g_application_open(G_APPLICATION(app), files, 2, "");
-    for (auto file : files)
-        g_object_unref(file);
-    settle();
+    open_files(app, {root, original});
+    assert(g_list_length(gtk_application_get_windows(app)) == 1);
     auto main = gtk_application_get_active_window(app);
     assert(main);
     auto command = [&](const char *name) {

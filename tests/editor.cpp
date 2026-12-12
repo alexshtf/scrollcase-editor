@@ -4,7 +4,9 @@
 #include "../src/filename_dialog.hpp"
 #include "../src/file_format.hpp"
 #include "../src/image_asset.hpp"
+#include "atom/atom_basic.h"
 #include "core/formula.h"
+#include "core/macro.h"
 #include "utils/exceptions.h"
 #include <algorithm>
 #include <cassert>
@@ -32,6 +34,28 @@ static const std::string theorem =
     "A [link](https://example.org/long-link-target) and **emphasis** before the theorem.\n\n"
     "> Suppose $x$ is positive.\n>\n> $$\n> f(x) = x > 0\n> $$\n>\n> Conclusion.\n\n"
     "One more [link](https://example.org/elsewhere) after the theorem.\n";
+
+static void check_inline_boundaries() {
+    const std::string text = "Before $y$.\n\n# Contact me at a@example.org\n\nAfter.";
+    auto doc = parse_markdown(text);
+    assert(doc.headings.at(0).title == "Contact me at a@example.org");
+    for (auto &syntax : doc.syntax) {
+        assert(syntax.range.a >= syntax.owner.a);
+        assert(syntax.range.b <= syntax.owner.b);
+    }
+    assert(doc.objects.size() == 1 && doc.objects[0].value == "y");
+    for (auto &link : doc.links)
+        assert(link.range.a < link.range.b);
+
+    for (std::string line : {"Costs $5. Let $x$ be time.", "From $5 to $10, then $x$.",
+                             "Costs $5.50. Let $$x$$ be time.", R"(Costs \$5. Let $x$ be time.)"}) {
+        auto parsed = parse_markdown(line);
+        assert(parsed.objects.size() == 1 && parsed.objects[0].value == "x");
+        assert(parsed.math_input.size() == 1 && parsed.math_input[0].a == int(line.find('x')));
+    }
+    auto math = parse_markdown(R"($5$ and $5 + x$ and $\alpha $ and $a + \$b$)");
+    assert(math.objects.size() == 4 && math.objects[1].value == "5 + x");
+}
 
 static void check_quote_parser() {
     auto doc = parse_markdown(theorem);
@@ -137,6 +161,23 @@ static void check_math_layout() {
     }
     auto complete = render("\n\\displaystyle x\n");
     assert(complete.width == render("x").width);
+    // Definitions belong to one equation, even if parsing fails after a definition.
+    const std::string local = R"(\newcommand{\localword}{xyz}\localword)";
+    for (int i = 0; i < 2; ++i)
+        assert(render(local).width == render("xyz").width);
+    assert(!tex::NewCommandMacro::isMacro(L"localword"));
+    assert(!tex::MacroInfo::get(L"localword"));
+    auto fraction = render(R"(\dfrac{1}{2})");
+    render(R"(\renewcommand{\dfrac}[2]{x}\dfrac{1}{2})");
+    assert(render(R"(\dfrac{1}{2})").height == fraction.height);
+    Object broken{};
+    broken.kind = Kind::DisplayMath;
+    broken.value = R"(\newcommand{\partialword}{z}\newcommand{\partialword}{y}\partialword)";
+    assert(!paint_object(broken, ".", 780, false).surface);
+    assert(!tex::NewCommandMacro::isMacro(L"partialword"));
+    auto original_red = tex::ColorAtom::getColor("red");
+    render(R"(\definecolor{red}{rgb}{0,1,0}\color{red}x)");
+    assert(tex::ColorAtom::getColor("red") == original_red);
     // A subscript has its own formula. An array-only command there must fail
     // and leave the enclosing array as the parser's target.
     tex::ArrayFormula array;
@@ -186,7 +227,7 @@ static void check_math_layout() {
     assert(render(R"(\boldsymbol T^T)").width >= render("T^T").width);
 }
 
-static void check_picture_resolution() {
+static void check_picture_resolution(Editor &editor) {
     char *tmp = g_dir_make_tmp("scrollcase-editor-picture-XXXXXX", nullptr);
     assert(tmp);
     std::filesystem::path dir(tmp);
@@ -221,6 +262,31 @@ static void check_picture_resolution() {
             gdk_texture_downloader_free(reader);
         }
     }
+    for (int width : {30, 90}) {
+        auto path = dir / (std::to_string(width) + ".png");
+        auto image = cairo_image_surface_create(CAIRO_FORMAT_RGB24, width, 20);
+        assert(cairo_surface_write_to_png(image, path.c_str()) == CAIRO_STATUS_SUCCESS);
+        cairo_surface_destroy(image);
+    }
+    const std::string article = "Intro\n\n![plot][ref]\n\n[ref]: 30.png\n";
+    editor.load(article, dir);
+    auto preview_width = [&] {
+        editor.refresh();
+        GtkTextIter at;
+        gtk_text_buffer_get_iter_at_line(editor.active_buffer(), &at, 2);
+        auto anchor = gtk_text_iter_get_child_anchor(&at);
+        assert(anchor);
+        guint count;
+        g_autofree GtkWidget **widgets = gtk_text_child_anchor_get_widgets(anchor, &count);
+        assert(count == 1 && GTK_IS_PICTURE(widgets[0]));
+        return gdk_paintable_get_intrinsic_width(gtk_picture_get_paintable(GTK_PICTURE(widgets[0])));
+    };
+    assert(preview_width() == 30);
+    int number = article.find("30");
+    editor.replace({number, number + 2}, "90");
+    assert(preview_width() == 90);
+    editor.undo(false);
+    assert(preview_width() == 30);
     auto site = dir / "my site";
     auto posts = site / "_posts";
     std::filesystem::create_directories(posts);
@@ -799,6 +865,31 @@ static void check_block_selection(Editor &editor) {
         auto expected = document;
         expected.replace(expected.find("x + y"), std::string("x + y\n- z").size(), "λ");
         assert(editor.text() == expected);
+        for (std::string prefix : {"", "> "}) {
+            auto opening = prefix + "~~~python\n";
+            auto closing = prefix + "~~~\n";
+            auto empty = opening + closing;
+            editor.load(empty, ".");
+            editor.jump(empty.find("python"));
+            g_signal_emit_by_name(editor.active_view(), "select-all", true);
+            assert(editor.text() == empty);
+            assert(!gtk_text_buffer_get_modified(GTK_TEXT_BUFFER(editor.source_buffer())));
+            type_text(editor, "λ");
+            assert(editor.text() == opening + prefix + "λ\n" + closing);
+            editor.undo(false);
+            assert(editor.text() == empty);
+            editor.undo(true);
+            type_text(editor, "x");
+            assert(editor.text() == opening + prefix + "λx\n" + closing);
+
+            editor.load(empty + "After", ".");
+            editor.jump(empty.find("python"));
+            g_signal_emit_by_name(editor.active_view(), "select-all", true);
+            editor.jump(empty.size());
+            type_text(editor, "!");
+            assert(editor.text() == empty + "!After");
+        }
+        render_frames(60);
         editor.toggle();
     }
 }
@@ -880,6 +971,7 @@ int main(int argc, char **argv) {
     assert(format.decode("legacy\rtext\r") == "legacy\ntext\n");
     assert(format.encode("next\n", "legacy\ntext\n") == "next\r");
     check_quote_parser();
+    check_inline_boundaries();
     check_macro_rules();
     const std::string sample = "---\ntitle: '$not_math$'\n---\n\n# Résumé\n\n"
                                "α **bold** $$x_1$$ and `$not_math$`.\n\n"
@@ -1148,7 +1240,7 @@ int main(int argc, char **argv) {
     gtk_text_buffer_place_cursor(b, &item_end);
     assert(editor.enter() && editor.text() == long_item + "\n- ");
     check_math_layout();
-    check_picture_resolution();
+    check_picture_resolution(editor);
     check_code_spacing(editor);
     check_code_undo(editor);
     check_formula_search(editor);

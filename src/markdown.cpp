@@ -49,12 +49,12 @@ struct Reader {
     int end(int line) const {
         return line < int(lines.size()) ? lines[line] - 1 : size;
     }
-    Range range(cmark_node *n) const {
+    std::optional<Range> range(cmark_node *n) const {
         int l = cmark_node_get_start_line(n), r = cmark_node_get_end_line(n);
-        if (!l || !r)
-            return {};
-        return {std::clamp(start(l) + cmark_node_get_start_column(n) - 1, start(l), end(l)),
-                std::clamp(start(r) + cmark_node_get_end_column(n), start(r), end(r))};
+        if (l < 1 || r < l || r > int(lines.size()))
+            return std::nullopt;
+        return Range{std::clamp(start(l) + cmark_node_get_start_column(n) - 1, start(l), end(l)),
+                     std::clamp(start(r) + cmark_node_get_end_column(n), start(r), end(r))};
     }
     void protect(Range r) {
         if (r.a < r.b)
@@ -68,12 +68,27 @@ struct Reader {
         doc.objects.push_back({r, kind, std::move(value), {}, {}, {}});
     }
     void node(cmark_node *n) {
-        auto r = range(n);
+        auto position = range(n);
+        if (!position)
+            return;
+        auto r = *position;
         auto t = cmark_node_get_type(n);
         const std::string name = cmark_node_get_type_string(n);
         int l = cmark_node_get_start_line(n), last = cmark_node_get_end_line(n);
         auto first = cmark_node_first_child(n);
         auto style = [&](std::string id) { doc.spans.push_back({r, std::move(id)}); };
+        auto hide_edges = [&] {
+            // The autolink extension can synthesize children with no source position.
+            if (!first)
+                return;
+            if (auto left = range(first); left && r.contains(left->a))
+                hide(r.a, left->a, r);
+            if (auto right = range(cmark_node_last_child(n)); right && r.contains(right->b)) {
+                hide(right->b, r.b, r);
+                if (t == CMARK_NODE_LINK)
+                    protect({right->b, r.b});
+            }
+        };
         if (r.a < r.b && protected_text[r.a] && t != CMARK_NODE_DOCUMENT)
             return;
         if ((t == CMARK_NODE_PARAGRAPH || t == CMARK_NODE_HEADING) && r.a < r.b)
@@ -82,16 +97,10 @@ struct Reader {
             int level = cmark_node_get_heading_level(n);
             style("h" + std::to_string(level));
             doc.headings.push_back({r.a, level, plain(n)});
-            if (first) {
-                hide(r.a, range(first).a, r);
-                hide(range(cmark_node_last_child(n)).b, r.b, r);
-            }
+            hide_edges();
         } else if (t == CMARK_NODE_EMPH || t == CMARK_NODE_STRONG || name == "strikethrough") {
             style(t == CMARK_NODE_EMPH ? "em" : t == CMARK_NODE_STRONG ? "strong" : "strike");
-            if (first) {
-                hide(r.a, range(first).a, r);
-                hide(range(cmark_node_last_child(n)).b, r.b, r);
-            }
+            hide_edges();
         } else if (t == CMARK_NODE_CODE) {
             // cmark reports the contents of a code span, excluding its backticks.
             int a = r.a, b = r.b;
@@ -194,9 +203,7 @@ struct Reader {
         } else if (t == CMARK_NODE_LINK && first) {
             style("link");
             doc.links.push_back({r, cmark_node_get_url(n)});
-            hide(r.a, range(first).a, r);
-            hide(range(cmark_node_last_child(n)).b, r.b, r);
-            protect({range(cmark_node_last_child(n)).b, r.b});
+            hide_edges();
             // An autolink displays its address. Only a Markdown link label
             // can contain authored math.
             if (r.a < size && s[r.a] != '[')
@@ -213,16 +220,20 @@ struct Reader {
             if (aligns)
                 obj.align.assign((const char *)aligns, cmark_gfm_extensions_get_table_columns(n));
             for (auto row = first; row; row = cmark_node_next(row)) {
-                obj.row_ends.push_back(range(row).b);
+                auto row_range = range(row);
+                if (!row_range)
+                    continue;
+                obj.row_ends.push_back(row_range->b);
                 auto &cells = obj.cells.emplace_back();
                 auto &positions = obj.cell_ranges.emplace_back();
                 for (auto cell = cmark_node_first_child(row); cell; cell = cmark_node_next(cell)) {
                     cells.push_back(plain(cell));
-                    if (cmark_node_get_start_column(cell) == 0) {
+                    auto cell_range = range(cell);
+                    if (!cell_range || cmark_node_get_start_column(cell) == 0) {
                         positions.push_back({-1, -1});
                         continue;
                     }
-                    auto span = range(cell);
+                    auto span = *cell_range;
                     while (span.a < span.b && s[span.a] == ' ')
                         ++span.a;
                     while (span.b > span.a && s[span.b - 1] == ' ')
@@ -309,7 +320,7 @@ struct Reader {
             int first = std::upper_bound(lines.begin(), lines.end(), i) - lines.begin() - 1;
             int row = first;
             int j = i + k;
-            bool closed = false, tex_command = false;
+            bool unfinished = true, tex_command = false;
             for (; j < size; ++j) {
                 if (s[j] == '\n') {
                     if (!block || row + 1 == int(lines.size()) || math_start(row + 1, first) < 0)
@@ -322,9 +333,13 @@ struct Reader {
                     break;
                 if (s[j] == '\\' && j + 1 < size && isalpha((unsigned char)s[j + 1]) && !escaped(j))
                     tex_command = true;
-                // TeX commands can leave a separator space just before the closing dollar.
-                if (s.compare(j, k, close) == 0 && !escaped(j) && j > i + k &&
-                    (block || back || tex_command || !isspace((unsigned char)s[j - 1]))) {
+                if (s.compare(j, k, close) == 0 && !escaped(j) && j > i + k) {
+                    unfinished = false;
+                    // Never scan across another opening dollar in prose such as "$5. Let $x$".
+                    // TeX commands may leave a separator space before a closing dollar.
+                    if (k == 1 && ((!tex_command && isspace((unsigned char)s[j - 1])) ||
+                                   (j + 1 < size && isdigit((unsigned char)s[j + 1]))))
+                        break;
                     bool own_line = s.find_first_not_of(" \t", content_start[first]) == size_t(i) &&
                                     s.find_first_not_of(" \t", j + k) >= size_t(end(row + 1));
                     bool display = block && (own_line || (first != row && s[i + k] == '\n'));
@@ -346,7 +361,6 @@ struct Reader {
                     }
                     doc.objects.back().math_body = {body_start, body_end};
                     bodies.push_back({i + k, j});
-                    closed = true;
                     bool standalone =
                         display && own_line && s.find_first_not_of(" \t>", lines[first]) == size_t(i);
                     if (standalone) {
@@ -358,7 +372,7 @@ struct Reader {
                     break;
                 }
             }
-            if (!closed && i + k < j)
+            if (unfinished && i + k < j)
                 bodies.push_back({i + k, j});
         }
         return bodies;

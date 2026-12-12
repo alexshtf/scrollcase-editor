@@ -30,6 +30,10 @@ Choose **Fonts…** in the main menu to set the writing font and the font for co
 
 Scrollcase parses CommonMark and GitHub Flavored Markdown with cmark-gfm, including tables, task lists, strikethrough and autolinks. It additionally recognizes YAML front matter, footnotes and math. Local image previews support relative paths and literal Jekyll asset paths using `absolute_url` or `relative_url`. Raw HTML, other template expressions and remote images remain editable as source. MicroTeX supports math notation and environments, including aligned equations, matrices and fractions. Formulas it cannot typeset stay visible as LaTeX.
 
+TeX commands and environments defined inside an equation apply only to that equation.
+
 Files are saved as UTF-8 Markdown. The editor preserves a UTF-8 byte-order mark and handles LF, CRLF, CR, and mixed line endings. It prompts before discarding unsaved edits and checks the loaded file revision when replacing it on disk.
+
+If another program changes a file, click its name in Files to reload it. If the original file has moved or been deleted, Save keeps your edits open. Use Save As to choose a new path.
 
 See the [math macro guide](math-macros.md) to customize equation shortcuts.

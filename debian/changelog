@@ -1,3 +1,16 @@
+scrollcase-editor (0.2.18) unstable; urgency=medium
+
+  * Keep earlier text visible when a heading ends in a bare email address.
+  * Keep currency amounts separate from subsequent inline math.
+  * Limit TeX definitions to the equation that declares them.
+  * Preserve empty code fences when typing after Ctrl+A.
+  * Refresh image previews when their reference destinations change.
+  * Reload external edits on reopen and prompt before discarding local edits.
+  * Warn when the original file has moved or disappeared before saving.
+  * Open multiple documents in separate windows with independent zoom.
+
+ -- Alex Shtoff <alex.shtf@gmail.com>  Sat, 12 Dec 2026 12:36:25 +0200
+
 scrollcase-editor (0.2.17) unstable; urgency=medium
 
   * Prevent preview crashes while typing unfinished LaTeX style commands.
