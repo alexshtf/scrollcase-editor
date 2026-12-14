@@ -238,3 +238,34 @@ Limit commands, environments, named colors and column types to one preview.
 +  DefinitionScope definitions;
    bool lined = true;
    if (startswith(latex, L"$$") || startswith(latex, L"\\[")) {
+
+Let delimiters without extension parts use the largest available glyph.
+--- a/src/fonts/font_info.cpp
++++ b/src/fonts/font_info.cpp
+@@ -22,3 +22,4 @@
+ const int* const FontInfo::getExtension(wchar_t ch) const {
+-  return _extensions.isEmpty() ? nullptr : _extensions((int)ch) + 1;
++  const int* entry = _extensions((int)ch);
++  return entry == nullptr ? nullptr : entry + 1;
+ }
+--- a/src/utils/indexed_arr.h
++++ b/src/utils/indexed_arr.h
+@@ -47,12 +47,12 @@
+   const T* operator()(const Ks&... keys) const {
+     if (_raw == nullptr) return nullptr;
+     const T k[] = {keys...};
+-    int     l = 0, h = _rows;
+-    while (l <= h) {
+-      const int  m   = l + ((h - l) >> 1);
+-      const T*   r   = _raw + (m * N);
+-      const int cmp = compare(k, r);
++    size_t l = 0, h = _rows;
++    while (l < h) {
++      const size_t m = l + (h - l) / 2;
++      const T* r = _raw + (m * N);
++      const int cmp = compare(k, r);
+       if (cmp == 0) return r;
+-      cmp < 0 ? h = m - 1 : l = m + 1;
++      cmp < 0 ? h = m : l = m + 1;
+     }
+     return nullptr;
