@@ -209,6 +209,8 @@ static void check_math_layout() {
     }
     auto complete = render("\n\\displaystyle x\n");
     assert(complete.width == render("x").width);
+    // Angle brackets have larger glyphs but no recipe for stretching them.
+    render(R"(\left\langle\sum_1^1\right\rangle)");
     // Definitions belong to one equation, even if parsing fails after a definition.
     const std::string local = R"(\newcommand{\localword}{xyz}\localword)";
     for (int i = 0; i < 2; ++i)
