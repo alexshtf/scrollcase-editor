@@ -32,7 +32,9 @@ struct Equation {
     std::string tex;
     Range body; // Editable source, excluding delimiters and their empty lines.
 };
-struct InlineMath : Equation {};
+struct InlineMath : Equation {
+    int heading_level = 0;
+};
 struct DisplayMath : Equation {
     std::optional<Range> lines; // Whole lines to fold for a standalone display.
 };

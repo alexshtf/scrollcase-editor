@@ -275,6 +275,34 @@ static void check_math_layout() {
     assert(render(R"(\boldsymbol T^T)").width >= render("T^T").width);
 }
 
+static void check_heading_math(Editor &editor) {
+    // Identical TeX must get distinct previews at each heading size.
+    editor.load("# Title $x_{t+1}$\n\n## Section $x_{t+1}$\n\nText $x_{t+1}$", ".");
+    auto width = [&](int line) {
+        GtkTextIter at;
+        gtk_text_buffer_get_iter_at_line(editor.active_buffer(), &at, line);
+        while (!gtk_text_iter_get_child_anchor(&at) && !gtk_text_iter_ends_line(&at))
+            gtk_text_iter_forward_char(&at);
+        auto anchor = gtk_text_iter_get_child_anchor(&at);
+        assert(anchor);
+        guint count;
+        g_autofree GtkWidget **widgets = gtk_text_child_anchor_get_widgets(anchor, &count);
+        assert(count == 1 && GTK_IS_DRAWING_AREA(widgets[0]));
+        return gtk_drawing_area_get_content_width(GTK_DRAWING_AREA(widgets[0]));
+    };
+    editor.refresh();
+    int title = width(0), section = width(2), body = width(4);
+    assert(title > section && section > body);
+    editor.replace({0, 1}, "##");
+    editor.refresh();
+    assert(width(0) == section && width(4) == body);
+    editor.set_zoom(150);
+    editor.refresh();
+    assert(width(0) == width(2) && width(0) == (3 * section + 1) / 2);
+    assert(width(4) == (3 * body + 1) / 2);
+    editor.set_zoom(100);
+}
+
 static void check_picture_resolution(Editor &editor) {
     char *tmp = g_dir_make_tmp("scrollcase-editor-picture-XXXXXX", nullptr);
     assert(tmp);
@@ -1372,6 +1400,7 @@ int main(int argc, char **argv) {
     gtk_text_buffer_place_cursor(b, &item_end);
     assert(editor.enter() && editor.text() == long_item + "\n- ");
     check_math_layout();
+    check_heading_math(editor);
     check_picture_resolution(editor);
     check_code_spacing(editor);
     check_code_undo(editor);

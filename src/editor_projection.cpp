@@ -161,6 +161,8 @@ void Editor::refresh_projection(bool edited) {
                           std::to_string(zoom) + "/" + prose_family + " " +
                           contents.substr(o.range.start, o.range.length());
         key += (dark ? "/dark/" : "/light/") + std::to_string(monitor_scale);
+        if (auto math = o.as<InlineMath>())
+            key += "/h" + std::to_string(math->heading_level);
         // A reference definition can change the destination without touching the image markup.
         if (image)
             key += '\0' + folder + '\0' + workspace + '\0' + image->destination;

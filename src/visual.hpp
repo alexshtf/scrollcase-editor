@@ -1,8 +1,14 @@
 #pragma once
 #include "markdown.hpp"
+#include <array>
 #include <cairo.h>
 #include <gdk/gdk.h>
 #include <memory>
+
+inline constexpr double prose_font_size = 17;
+// Indexed by Markdown heading level, with zero for body text.
+inline constexpr std::array<double, 7> heading_scales{1., 1.95, 1.58, 1.32, 1.16, 1.08, 1.};
+
 struct Visual {
     int width = 0, height = 0;
     std::shared_ptr<cairo_surface_t> surface;

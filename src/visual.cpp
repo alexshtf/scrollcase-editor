@@ -54,12 +54,12 @@ struct Painter {
     int width;
 
     Visual operator()(const InlineMath &math) const {
-        return equation(math, false);
+        return equation(math, false, prose_font_size * heading_scales.at(math.heading_level));
     }
     Visual operator()(const DisplayMath &math) const {
-        return equation(math, true);
+        return equation(math, true, 21);
     }
-    Visual equation(const Equation &math, bool display) const {
+    Visual equation(const Equation &math, bool display, float font_size) const {
         try {
             std::string input = math.tex, number;
             static const std::regex starred(R"(\\operatorname\*\s*\{([^{}]*)\})");
@@ -75,7 +75,7 @@ struct Painter {
             if (!display)
                 input = "\\textstyle " + input;
             std::unique_ptr<tex::TeXRender> eq(tex::LaTeX::parse(
-                tex::utf82wide(input), width, display ? 21 : 17, 4, settings.dark ? 0xffdedede : 0xff2b2928));
+                tex::utf82wide(input), width, font_size, 4, settings.dark ? 0xffdedede : 0xff2b2928));
             int w = std::max(1, eq->getWidth()), h = std::max(1, eq->getHeight());
             g_autoptr(PangoLayout) tag_layout = nullptr;
             int tag_width = 0, tag_height = 0;

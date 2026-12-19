@@ -159,10 +159,9 @@ Editor::Editor() {
                                    "pixels-above-lines", 4, nullptr);
     gtk_text_buffer_create_tag(b, "inline-formula-source", "family", "monospace", "scale", .94, nullptr);
     gtk_text_buffer_create_tag(b, "formula-source", "family", "monospace", "scale", .88, nullptr);
-    double scales[] = {1.95, 1.58, 1.32, 1.16, 1.08, 1.};
-    for (int i = 0; i < 6; ++i)
-        gtk_text_buffer_create_tag(b, ("h" + std::to_string(i + 1)).c_str(), "scale", scales[i], "weight",
-                                   PANGO_WEIGHT_BOLD, "pixels-above-lines", 10, nullptr);
+    for (size_t level = 1; level < heading_scales.size(); ++level)
+        gtk_text_buffer_create_tag(b, ("h" + std::to_string(level)).c_str(), "scale", heading_scales[level],
+                                   "weight", PANGO_WEIGHT_BOLD, "pixels-above-lines", 10, nullptr);
     gtk_text_buffer_create_tag(b, "fence-margin", "pixels-above-lines", 14, nullptr);
     gtk_text_buffer_create_tag(b, "conceal", "invisible", true, nullptr);
     auto list = gtk_string_list_new(nullptr);
@@ -426,7 +425,7 @@ void Editor::set_zoom(int percent) {
         resized(last_width);
     auto selector = "#" + std::string(gtk_widget_get_name(pane)) + " textview.";
     std::string css = selector + "write-view {font-family:" + css_family(prose_family) +
-                      ",serif;font-size:" + std::to_string(17 * zoom / 100.) +
+                      ",serif;font-size:" + std::to_string(prose_font_size * zoom / 100.) +
                       "px;}" + selector + "source-view {font-family:" + css_family(code_family) +
                       ",monospace;font-size:" + std::to_string(14 * zoom / 100.) + "px;}";
     gtk_css_provider_load_from_string(zoom_css, css.c_str());
@@ -437,7 +436,7 @@ void Editor::set_zoom(int percent) {
     g_autoptr(PangoLayout) layout = gtk_widget_create_pango_layout(view, "    ");
     g_autoptr(PangoFontDescription) font = pango_font_description_new();
     pango_font_description_set_family(font, code_family.c_str());
-    pango_font_description_set_absolute_size(font, 17 * zoom / 100. * .86 * PANGO_SCALE);
+    pango_font_description_set_absolute_size(font, prose_font_size * zoom / 100. * .86 * PANGO_SCALE);
     pango_layout_set_font_description(layout, font);
     int spaces;
     pango_layout_get_size(layout, &spaces, nullptr);

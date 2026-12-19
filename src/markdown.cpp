@@ -34,9 +34,9 @@ struct Reader {
     Document doc;
     std::vector<bool> protected_text;
     std::vector<bool> math_text;
-    std::vector<bool> inline_text;
+    std::vector<signed char> inline_level; // -1 outside inline text, 0 in prose, 1–6 in headings.
     explicit Reader(const std::string &src)
-        : s(src), size(src.size()), protected_text(size), math_text(size), inline_text(size) {
+        : s(src), size(src.size()), protected_text(size), math_text(size), inline_level(size, -1) {
         for (int i = 0; i < size; ++i)
             if (s[i] == '\n')
                 lines.push_back(i + 1);
@@ -91,10 +91,10 @@ struct Reader {
         };
         if (!r.empty() && protected_text[r.start] && t != CMARK_NODE_DOCUMENT)
             return;
+        int level = t == CMARK_NODE_HEADING ? cmark_node_get_heading_level(n) : 0;
         if ((t == CMARK_NODE_PARAGRAPH || t == CMARK_NODE_HEADING) && !r.empty())
-            std::fill(inline_text.begin() + r.start, inline_text.begin() + r.end, true);
+            std::fill(inline_level.begin() + r.start, inline_level.begin() + r.end, level);
         if (t == CMARK_NODE_HEADING) {
-            int level = cmark_node_get_heading_level(n);
             style("h" + std::to_string(level));
             doc.headings.push_back({r.start, level, plain(n)});
             hide_edges();
@@ -301,7 +301,7 @@ struct Reader {
     std::vector<Range> math() {
         std::vector<Range> bodies;
         for (int i = 0; i < size; ++i) {
-            if (!inline_text[i] || protected_text[i])
+            if (inline_level[i] < 0 || protected_text[i])
                 continue;
             bool dollar = s[i] == '$', back = s.compare(i, 2, "\\[") == 0 || s.compare(i, 2, "\\(") == 0;
             if ((!dollar && !back) || escaped(i))
@@ -359,7 +359,7 @@ struct Reader {
                             standalone = Range{lines[first], end(row + 1)};
                         object({i, j + k}, DisplayMath{std::move(formula), standalone});
                     } else {
-                        object({i, j + k}, InlineMath{std::move(formula)});
+                        object({i, j + k}, InlineMath{std::move(formula), inline_level[i]});
                     }
                     bodies.push_back({i + k, j});
                     i = j + k - 1;
